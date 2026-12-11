@@ -64,6 +64,12 @@ func TestRedisRateLimiterSharesCountersAcrossInstances(t *testing.T) {
 	first := NewRedisRateLimiter(clientA, 10, time.Minute)
 	second := NewRedisRateLimiter(clientB, 10, time.Minute)
 
+	// Keep all concurrent requests in one fixed window. Using the wall clock
+	// can make this test cross a minute boundary and legitimately use two buckets.
+	fixedNow := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	first.withClock(func() time.Time { return fixedNow })
+	second.withClock(func() time.Time { return fixedNow })
+
 	const requests = 100
 	var allowed atomic.Int32
 	var wg sync.WaitGroup
