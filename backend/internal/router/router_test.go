@@ -1,0 +1,159 @@
+package router
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"podlab/internal/config"
+)
+
+const localFrontendOrigin = "http://127.0.0.1:5173"
+
+func newTestRouter() http.Handler {
+	cfg := &config.Config{
+		Auth: config.AuthConfig{
+			JWTSecret:   "router-test-secret-0123456789abcdef0123456789",
+			JWTIssuer:   "podlab",
+			JWTAudience: "podlab-api",
+		},
+	}
+	return New(nil, cfg)
+}
+
+func TestAuthPreflightAllowsLocalFrontend(t *testing.T) {
+	r := newTestRouter()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/login", nil)
+	req.Header.Set("Origin", localFrontendOrigin)
+	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	req.Header.Set("Access-Control-Request-Headers", "content-type,authorization,idempotency-key")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status=%d, want %d", w.Code, http.StatusNoContent)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != localFrontendOrigin {
+		t.Fatalf("allow origin=%q, want %q", got, localFrontendOrigin)
+	}
+	if w.Header().Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatal("expected credentials to be allowed for the configured local origin")
+	}
+	if got := w.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(strings.ToLower(got), "idempotency-key") {
+		t.Fatalf("allowed headers=%q, expected Idempotency-Key", got)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Methods"); got != "GET, POST, OPTIONS" {
+		t.Fatalf("allowed methods=%q, want GET, POST, OPTIONS", got)
+	}
+	if got := w.Header().Get("Vary"); got != "Origin" {
+		t.Fatalf("Vary=%q, want Origin", got)
+	}
+}
+
+func TestAuthPreflightRejectsUnlistedOrigin(t *testing.T) {
+	r := newTestRouter()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/login", nil)
+	req.Header.Set("Origin", "https://attacker.example")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("unexpected CORS permission for unlisted origin")
+	}
+}
+
+func TestWalletRoutesRequireAccessToken(t *testing.T) {
+	r := newTestRouter()
+
+	for _, path := range []string{
+		"/api/v1/wallet",
+		"/api/v1/wallet/transactions",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s status=%d, want %d", path, w.Code, http.StatusUnauthorized)
+		}
+	}
+}
+
+func TestMockCompletionRouteIsAbsentByDefault(t *testing.T) {
+	r := newTestRouter()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/dev/mock-payments/payment-1/complete", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want %d when mock completion is disabled", w.Code, http.StatusNotFound)
+	}
+}
+
+func TestMockCompletionRouteRequiresAuthenticationWhenEnabled(t *testing.T) {
+	cfg := &config.Config{
+		Auth: config.AuthConfig{
+			JWTSecret:   "router-test-secret-0123456789abcdef0123456789",
+			JWTIssuer:   "podlab",
+			JWTAudience: "podlab-api",
+		},
+		Payment: config.PaymentConfig{
+			Provider:                    "mock",
+			EnableMockPaymentCompletion: true,
+		},
+	}
+	r := New(nil, cfg)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/dev/mock-payments/payment-1/complete", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d, want %d for enabled route without authentication", w.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestContainerRoutesRequireAccessToken(t *testing.T) {
+	r := newTestRouter()
+	paths := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/container-templates"},
+		{http.MethodPost, "/api/v1/containers"},
+		{http.MethodGet, "/api/v1/containers"},
+		{http.MethodGet, "/api/v1/containers/123e4567-e89b-12d3-a456-426614174000"},
+		{http.MethodPost, "/api/v1/containers/123e4567-e89b-12d3-a456-426614174000/start"},
+		{http.MethodPost, "/api/v1/containers/123e4567-e89b-12d3-a456-426614174000/stop"},
+		{http.MethodPost, "/api/v1/containers/123e4567-e89b-12d3-a456-426614174000/remove"},
+		{http.MethodGet, "/api/v1/containers/123e4567-e89b-12d3-a456-426614174000/jobs"},
+	}
+	for _, item := range paths {
+		req := httptest.NewRequest(item.method, item.path, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s status=%d, want %d", item.method, item.path, w.Code, http.StatusUnauthorized)
+		}
+	}
+}
+
+func TestAIRoutesRequireAccessToken(t *testing.T) {
+	r := newTestRouter()
+	paths := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/ai/models"},
+		{http.MethodPost, "/api/v1/ai/completions"},
+		{http.MethodGet, "/api/v1/ai/usage"},
+	}
+	for _, item := range paths {
+		req := httptest.NewRequest(item.method, item.path, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s status=%d, want %d", item.method, item.path, w.Code, http.StatusUnauthorized)
+		}
+	}
+}

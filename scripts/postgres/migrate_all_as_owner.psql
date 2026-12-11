@@ -1,0 +1,28 @@
+-- Apply all checked-in schema migrations as podlab_owner.
+-- Connect using podlab_migrator; membership is SET-only (NOINHERIT).
+\set ON_ERROR_STOP on
+
+DO $$
+BEGIN
+    IF current_database() <> 'podlab' OR session_user <> 'podlab_migrator' THEN
+        RAISE EXCEPTION 'Connect as podlab_migrator to database podlab';
+    END IF;
+END $$;
+
+BEGIN;
+SET ROLE podlab_owner;
+DO $$
+BEGIN
+    IF current_user <> 'podlab_owner' THEN
+        RAISE EXCEPTION 'migrations must run as podlab_owner (current_user=%)', current_user;
+    END IF;
+END $$;
+SELECT current_user AS migration_role;
+\ir ../../backend/migrations/0001_baseline.sql
+\ir ../../backend/migrations/0002_auth.sql
+\ir ../../backend/migrations/0003_wallet.sql
+\ir ../../backend/migrations/0004_payment.sql
+\ir ../../backend/migrations/0005_containers.sql
+\ir ../../backend/migrations/0006_ai_marketplace.sql
+RESET ROLE;
+COMMIT;

@@ -1,0 +1,250 @@
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+const testJWTSecret = "test-secret-0123456789abcdef0123456789abcdef" // 40 bytes
+
+func TestLoad_DefaultsUseLoopback(t *testing.T) {
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+
+	if cfg.API.Host != "127.0.0.1" {
+		t.Errorf("API.Host = %q, want 127.0.0.1", cfg.API.Host)
+	}
+	if cfg.API.Port != 8080 {
+		t.Errorf("API.Port = %d, want 8080", cfg.API.Port)
+	}
+	if got := cfg.BindAddr(); got != "127.0.0.1:8080" {
+		t.Errorf("BindAddr() = %q, want 127.0.0.1:8080", got)
+	}
+	if cfg.Database.Host != "127.0.0.1" {
+		t.Errorf("Database.Host = %q, want 127.0.0.1", cfg.Database.Host)
+	}
+	if !strings.HasPrefix(cfg.DatabaseURL(), "postgres://podlab:test-password@127.0.0.1:5432/podlab?sslmode=disable") {
+		t.Errorf("DatabaseURL() = %q", cfg.DatabaseURL())
+	}
+}
+
+func TestLoad_RejectsNonLoopbackAPIHost(t *testing.T) {
+	t.Setenv("PODLAB_API_HOST", "192.168.1.50")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded with non-loopback API host, expected error")
+	}
+}
+
+func TestLoad_RejectsNonLoopbackDBHost(t *testing.T) {
+	t.Setenv("PODLAB_DB_HOST", "10.0.0.9")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded with non-loopback DB host, expected error")
+	}
+}
+
+func TestLoad_RequiresPassword(t *testing.T) {
+	os.Unsetenv("PODLAB_DB_PASSWORD")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded without PODLAB_DB_PASSWORD, expected error")
+	}
+}
+
+func TestLoad_RequiresJWTSecret(t *testing.T) {
+	os.Unsetenv("PODLAB_JWT_SECRET")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded without PODLAB_JWT_SECRET, expected error")
+	}
+}
+
+func TestLoad_RejectsShortJWTSecret(t *testing.T) {
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", "too-short") // 9 bytes, less than 32
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded with short JWT secret, expected error")
+	}
+}
+
+func TestLoad_AcceptsIPv6LoopbackAndLocalhost(t *testing.T) {
+	for _, host := range []string{"::1", "localhost"} {
+		t.Setenv("PODLAB_API_HOST", host)
+		t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+		t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+		cfg, err := Load()
+		if err != nil {
+			t.Errorf("host %q: Load() failed: %v", host, err)
+			continue
+		}
+		if cfg.API.Host != host {
+			t.Errorf("host %q: API.Host = %q", host, cfg.API.Host)
+		}
+	}
+}
+
+func TestLoad_PaymentDefaultsUseMockAndDisableCompletion(t *testing.T) {
+	t.Setenv("PODLAB_API_HOST", "127.0.0.1")
+	t.Setenv("PODLAB_DB_HOST", "127.0.0.1")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_PAYMENT_PROVIDER", "")
+	t.Setenv("PODLAB_ENABLE_MOCK_PAYMENT_COMPLETION", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg.Payment.Provider != "mock" {
+		t.Errorf("Payment.Provider = %q, want mock", cfg.Payment.Provider)
+	}
+	if cfg.Payment.EnableMockPaymentCompletion {
+		t.Error("mock completion must be disabled by default")
+	}
+}
+
+func TestLoad_RejectsUnsupportedPaymentProvider(t *testing.T) {
+	t.Setenv("PODLAB_API_HOST", "127.0.0.1")
+	t.Setenv("PODLAB_DB_HOST", "127.0.0.1")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_PAYMENT_PROVIDER", "sumopod")
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PODLAB_PAYMENT_PROVIDER") {
+		t.Fatalf("Load() error = %v, want unsupported provider error", err)
+	}
+}
+
+func TestLoad_ExplicitlyEnablesMockCompletion(t *testing.T) {
+	t.Setenv("PODLAB_API_HOST", "127.0.0.1")
+	t.Setenv("PODLAB_DB_HOST", "127.0.0.1")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_PAYMENT_PROVIDER", "mock")
+	t.Setenv("PODLAB_ENABLE_MOCK_PAYMENT_COMPLETION", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if !cfg.Payment.EnableMockPaymentCompletion {
+		t.Error("mock completion should be enabled when explicitly set to true")
+	}
+}
+
+func TestLoad_UsesPermissionRestrictedSecretFiles(t *testing.T) {
+	dir := t.TempDir()
+	dbPasswordPath := dir + "/db-password"
+	jwtSecretPath := dir + "/jwt-secret"
+	const dbPassword = "runtime-db-test-password"
+	const jwtSecret = "runtime-jwt-test-secret-0123456789abcdef"
+
+	if err := os.WriteFile(dbPasswordPath, []byte(dbPassword+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jwtSecretPath, []byte(jwtSecret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PODLAB_DB_PASSWORD", "")
+	t.Setenv("PODLAB_JWT_SECRET", "")
+	t.Setenv("PODLAB_DB_PASSWORD_FILE", dbPasswordPath)
+	t.Setenv("PODLAB_JWT_SECRET_FILE", jwtSecretPath)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg.Database.Password != dbPassword {
+		t.Error("database password file was not loaded correctly")
+	}
+	if cfg.Auth.JWTSecret != jwtSecret {
+		t.Error("JWT secret file was not loaded correctly")
+	}
+}
+
+func TestLoad_RejectsSecretFileWithGroupOrOtherPermissions(t *testing.T) {
+	dir := t.TempDir()
+	dbPasswordPath := dir + "/db-password"
+	jwtSecretPath := dir + "/jwt-secret"
+
+	if err := os.WriteFile(dbPasswordPath, []byte("do-not-print-this-password"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jwtSecretPath, []byte(testJWTSecret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dbPasswordPath, 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PODLAB_DB_PASSWORD", "")
+	t.Setenv("PODLAB_JWT_SECRET", "")
+	t.Setenv("PODLAB_DB_PASSWORD_FILE", dbPasswordPath)
+	t.Setenv("PODLAB_JWT_SECRET_FILE", jwtSecretPath)
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("Load() succeeded with a group-readable secret file")
+	}
+	if strings.Contains(err.Error(), "do-not-print-this-password") {
+		t.Fatal("error exposed secret contents")
+	}
+}
+
+func TestLoad_RejectsEnvironmentValueAndSecretFileTogether(t *testing.T) {
+	dir := t.TempDir()
+	jwtSecretPath := dir + "/jwt-secret"
+	if err := os.WriteFile(jwtSecretPath, []byte(testJWTSecret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_DB_PASSWORD_FILE", dir+"/db-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_JWT_SECRET_FILE", jwtSecretPath)
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("Load() succeeded with both database password sources set")
+	}
+}
+
+func TestLoad_RejectsSecretFileSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	actualPath := dir + "/actual-secret"
+	linkPath := dir + "/secret-link"
+	if err := os.WriteFile(actualPath, []byte("do-not-load-through-symlink"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(actualPath, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PODLAB_DB_PASSWORD", "")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_DB_PASSWORD_FILE", linkPath)
+	t.Setenv("PODLAB_JWT_SECRET_FILE", "")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("Load() succeeded with a symbolic-link secret file")
+	}
+	if strings.Contains(err.Error(), "do-not-load-through-symlink") {
+		t.Fatal("error exposed secret contents")
+	}
+}

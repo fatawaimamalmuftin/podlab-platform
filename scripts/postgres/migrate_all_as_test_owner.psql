@@ -1,0 +1,27 @@
+-- Apply migrations to a dedicated integration-test database only.
+-- Connect as podlab_test, which must own database podlab_test.
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$
+DECLARE
+    database_owner oid;
+BEGIN
+    IF current_database() <> 'podlab_test' OR session_user <> 'podlab_test' OR current_user <> 'podlab_test' THEN
+        RAISE EXCEPTION 'Connect as podlab_test to database podlab_test';
+    END IF;
+
+    SELECT datdba INTO database_owner
+    FROM pg_database
+    WHERE datname = 'podlab_test';
+
+    IF database_owner <> (SELECT oid FROM pg_roles WHERE rolname = current_user) THEN
+        RAISE EXCEPTION 'podlab_test must own its integration database';
+    END IF;
+END $$;
+\ir ../../backend/migrations/0001_baseline.sql
+\ir ../../backend/migrations/0002_auth.sql
+\ir ../../backend/migrations/0003_wallet.sql
+\ir ../../backend/migrations/0004_payment.sql
+\ir ../../backend/migrations/0005_containers.sql
+\ir ../../backend/migrations/0006_ai_marketplace.sql
+COMMIT;
