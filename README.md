@@ -132,7 +132,7 @@ make run
 
 The API listens on `http://127.0.0.1:8080`.
 
-Local defaults keep the API and database loopback-bound, use `PODLAB_COOKIE_SECURE=false`, and allow only `http://127.0.0.1:5173` as a cross-origin frontend. For the free Render + Neon portfolio preview, the Docker image serves the Vite build and Go API from the same HTTPS origin. The API uses `PODLAB_API_HOST=0.0.0.0`, `PODLAB_COOKIE_SECURE=true`, and `PODLAB_DB_SSLMODE=verify-full`; see [deploy/render-neon/README.md](deploy/render-neon/README.md) for the hosted setup. `PODLAB_ALLOWED_ORIGINS` remains a comma-separated list of exact origins; never use wildcard CORS origins with credentialed requests.
+Local defaults keep the API and database loopback-bound, use `PODLAB_COOKIE_SECURE=false`, and allow only `http://127.0.0.1:5173` as a cross-origin frontend. The hosted Vercel + Neon preview uses Vercel Services to route the React frontend and Go API through the same HTTPS origin. The API uses `PODLAB_API_HOST=0.0.0.0`, `PODLAB_COOKIE_SECURE=true`, and `PODLAB_DB_SSLMODE=verify-full`; see [deploy/vercel-neon/README.md](deploy/vercel-neon/README.md) for the hosted setup. `PODLAB_ALLOWED_ORIGINS` remains a comma-separated list of exact origins; never use wildcard CORS origins with credentialed requests.
 
 Health endpoints:
 
@@ -228,17 +228,17 @@ The OpenAPI contract is maintained at [backend/api/openapi.yaml](backend/api/ope
 - Local API and PostgreSQL listeners are configured for loopback development.
 - The local refresh cookie uses `Secure=false` because the development app uses plain HTTP. Set `PODLAB_COOKIE_SECURE=true` behind HTTPS; hosted bind mode rejects an insecure refresh cookie.
 - A remote PostgreSQL hostname requires `PODLAB_DB_SSLMODE=verify-full`; configure an explicit trusted CA if the provider does not use a system-trusted certificate.
-- CORS uses exact origins from `PODLAB_ALLOWED_ORIGINS`. The hosted Docker image builds the frontend with `VITE_API_BASE_URL=same-origin` and serves it from the Go API origin, preserving the first-party HttpOnly refresh-cookie flow.
-- The authentication rate limiter is process-local and is not shared across multiple API instances. Keep one API instance for the current portfolio preview. The optional `PODLAB_TRUST_RENDER_INGRESS` setting uses Render's documented `X-Forwarded-For` client-IP header chain only when the service is reached through Render's public ingress.
+- CORS uses exact origins from `PODLAB_ALLOWED_ORIGINS`. The hosted Vercel Services project builds the frontend with `VITE_API_BASE_URL=same-origin` and routes `/api/*` requests to Go on the same origin, preserving the first-party HttpOnly refresh-cookie flow.
+- The authentication rate limiter is process-local and is not shared across multiple API instances. It is a lightweight safeguard for this single-instance portfolio preview, not distributed abuse protection. Keep `PODLAB_TRUST_RENDER_INGRESS` false; it is only for the previous Render-specific ingress behavior.
 - The payment provider and AI provider are mocks; their flows do not represent real external services.
 - FakeRuntime is not a container security boundary. It does not provide Docker isolation or execute untrusted workloads.
 - Production deployment requires a separate review of HTTPS, cookie settings, CORS origins, database TLS/networking, secrets management, rate limiting, provider integrations, and runtime isolation.
 
-Do not expose a local-development instance directly to the public internet. Use the separate hosted portfolio guide above for its HTTPS, secret, and database-role requirements; that setup is still not production-ready.
+Do not expose a local-development instance directly to the public internet. Use the separate [Vercel + Neon hosted portfolio guide](deploy/vercel-neon/README.md) for its HTTPS, secret, and database-role requirements; that setup is still not production-ready.
 
 ## Hosted portfolio preview
 
-The Dockerfile has two build targets: `api` builds the Go API and React frontend into one same-origin service; `worker` builds the separate FakeRuntime worker. The free hosted portfolio preview uses Render Free for the API/frontend, Neon Free for PostgreSQL, and a bounded GitHub Actions schedule for the FakeRuntime worker. The project does not currently use Redis, so no Redis service is provisioned. See [deploy/render-neon/README.md](deploy/render-neon/README.md) for setup steps, free-tier limitations, and security boundaries. Render Free services sleep after 15 minutes without inbound traffic and wake in about one minute; the scheduled worker is not real-time. Render's free instance allowance is 750 hours per workspace per calendar month, while Neon Free currently includes 100 CU-hours, 1 GB storage, and 5 GB outbound transfer per project. No payment method is required by this plan; do not upgrade or add a card. This remains a portfolio preview, not production.
+The Dockerfile retains local/container build targets, while the hosted preview uses Vercel Services to build the React frontend and Go API as separate services behind one HTTPS origin. Neon Free provides PostgreSQL in Singapore, and GitHub Actions runs the bounded FakeRuntime worker on a schedule. The project does not currently use Redis, so no Redis service is provisioned. See [deploy/vercel-neon/README.md](deploy/vercel-neon/README.md) for setup steps, free-tier limits, and security boundaries. Vercel Hobby is free for personal, non-commercial projects and has monthly resource limits; its Go runtime and Services are Beta features. Neon Free has finite compute, storage, and transfer allowances. Do not add a payment method or upgrade a service. This remains a portfolio preview, not production.
 
 ## Project documentation
 
