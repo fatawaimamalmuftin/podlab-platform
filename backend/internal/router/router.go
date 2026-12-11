@@ -13,10 +13,10 @@ import (
 	"podlab/internal/service"
 
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func New(db *postgres.Pool, cfg *config.Config, redisClient redis.UniversalClient) *gin.Engine {
+func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
@@ -48,8 +48,12 @@ func New(db *postgres.Pool, cfg *config.Config, redisClient redis.UniversalClien
 	walletGroup.GET("", walletHandler.Get)
 	walletGroup.GET("/transactions", walletHandler.Transactions)
 	walletTransferHandler := handler.NewWalletTransferHandler(service.NewWalletTransferService(db))
-	walletTransferLimiter := auth.NewRedisRateLimiter(redisClient, 10, time.Minute)
-	walletTransferRateLimit := auth.RedisRateLimitMiddleware(walletTransferLimiter, cfg.TrustRenderIngress, cfg.TrustVercelIngress)
+	var rateLimitPool *pgxpool.Pool
+	if db != nil {
+		rateLimitPool = db.Pool
+	}
+	walletTransferLimiter := auth.NewPostgresRateLimiter(rateLimitPool, "wallet-transfer", 10, time.Minute)
+	walletTransferRateLimit := auth.PostgresRateLimitMiddleware(walletTransferLimiter, cfg.TrustRenderIngress, cfg.TrustVercelIngress)
 	walletGroup.POST("/transfers/prepare", walletTransferRateLimit, walletTransferHandler.Prepare)
 	walletGroup.POST("/transfers/:id/confirm", walletTransferRateLimit, walletTransferHandler.Confirm)
 
@@ -91,9 +95,9 @@ func New(db *postgres.Pool, cfg *config.Config, redisClient redis.UniversalClien
 		devGroup.POST("/:id/complete", paymentHandler.CompleteMock)
 	}
 
-	// Shared Redis rate limit for all credential/session endpoints.
-	authLimiter := auth.NewRedisRateLimiterWithScope(redisClient, "auth", 5, time.Minute)
-	authRateLimit := auth.RedisRateLimitMiddleware(authLimiter, cfg.TrustRenderIngress, cfg.TrustVercelIngress)
+	// Shared PostgreSQL rate limit for all credential/session endpoints.
+	authLimiter := auth.NewPostgresRateLimiter(rateLimitPool, "auth", 5, time.Minute)
+	authRateLimit := auth.PostgresRateLimitMiddleware(authLimiter, cfg.TrustRenderIngress, cfg.TrustVercelIngress)
 
 	authGroup := r.Group("/api/v1/auth")
 	authGroup.POST("/register", authRateLimit, authHandler.Register)

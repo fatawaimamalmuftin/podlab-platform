@@ -11,8 +11,6 @@ const testJWTSecret = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" // 40 bytes
 func TestLoad_DefaultsUseLoopback(t *testing.T) {
 	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
 	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
-	t.Setenv("PODLAB_REDIS_URL", "")
-	t.Setenv("PODLAB_REDIS_URL_FILE", "")
 	t.Setenv("PODLAB_TRUST_RENDER_INGRESS", "")
 	t.Setenv("PODLAB_TRUST_VERCEL_INGRESS", "")
 	t.Setenv("PORT", "")
@@ -38,57 +36,8 @@ func TestLoad_DefaultsUseLoopback(t *testing.T) {
 	if cfg.Database.Host != "127.0.0.1" {
 		t.Errorf("Database.Host = %q, want 127.0.0.1", cfg.Database.Host)
 	}
-	if cfg.Redis.URL != "redis://127.0.0.1:8000/0" {
-		t.Errorf("Redis.URL = %q, want local Redis default", cfg.Redis.URL)
-	}
 	if !strings.HasPrefix(cfg.DatabaseURL(), "postgres://podlab:test-password@127.0.0.1:5432/podlab?sslmode=disable") {
 		t.Errorf("DatabaseURL() = %q", cfg.DatabaseURL())
-	}
-}
-
-func TestLoad_AcceptsHostedRedisOnlyWithTLSAndPassword(t *testing.T) {
-	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
-	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
-	t.Setenv("PODLAB_REDIS_URL", "rediss://default:redis-test-password@redis.example.com:6379/0")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() failed for hosted Redis URL: %v", err)
-	}
-	if cfg.Redis.URL == "" {
-		t.Fatal("Redis.URL is empty")
-	}
-}
-
-func TestLoad_RejectsRemoteRedisWithoutTLS(t *testing.T) {
-	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
-	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
-	t.Setenv("PODLAB_REDIS_URL", "redis://default:redis-test-password@redis.example.com:6379/0")
-
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "TLS") {
-		t.Fatalf("Load() error=%v, want remote Redis TLS validation error", err)
-	}
-}
-
-func TestLoad_UsesPermissionRestrictedRedisURLFile(t *testing.T) {
-	dir := t.TempDir()
-	redisURLPath := dir + "/redis-url"
-	const redisURL = "redis://default:local-test-password@127.0.0.1:8000/0"
-	if err := os.WriteFile(redisURLPath, []byte(redisURL), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
-	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
-	t.Setenv("PODLAB_REDIS_URL", "")
-	t.Setenv("PODLAB_REDIS_URL_FILE", redisURLPath)
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() failed: %v", err)
-	}
-	if cfg.Redis.URL != redisURL {
-		t.Fatal("Redis URL file was not loaded")
 	}
 }
 
@@ -115,7 +64,6 @@ func TestLoad_RejectsNonLoopbackDBHostWithoutVerifiedTLS(t *testing.T) {
 
 func TestLoad_AcceptsHostedConfigurationWithVerifiedTLS(t *testing.T) {
 	t.Setenv("PODLAB_API_HOST", "0.0.0.0")
-	t.Setenv("PODLAB_REDIS_URL", "rediss://default:redis-test-password@redis.example.com:6379/0")
 	t.Setenv("PODLAB_API_PORT", "")
 	t.Setenv("PORT", "8088")
 	t.Setenv("PODLAB_DB_HOST", "db.internal.example")
@@ -139,21 +87,8 @@ func TestLoad_AcceptsHostedConfigurationWithVerifiedTLS(t *testing.T) {
 	}
 }
 
-func TestLoad_RejectsHostedAPIWithLocalRedisDefault(t *testing.T) {
-	t.Setenv("PODLAB_API_HOST", "0.0.0.0")
-	t.Setenv("PODLAB_COOKIE_SECURE", "true")
-	t.Setenv("PODLAB_REDIS_URL", "")
-	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
-	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
-
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "remote authenticated TLS endpoint") {
-		t.Fatalf("Load() error=%v, want hosted Redis requirement", err)
-	}
-}
-
 func TestLoad_RejectsHostedBindWithoutSecureCookie(t *testing.T) {
 	t.Setenv("PODLAB_API_HOST", "0.0.0.0")
-	t.Setenv("PODLAB_REDIS_URL", "rediss://default:redis-test-password@redis.example.com:6379/0")
 	t.Setenv("PODLAB_COOKIE_SECURE", "false")
 	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
 	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)

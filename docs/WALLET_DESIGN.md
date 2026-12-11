@@ -1,6 +1,6 @@
 # PodLab — Wallet & Ledger Design
 
-Status: **wallet ledger, two-step internal transfers, shared Redis rate limiting, and expired-intent cleanup implemented and locally integrated**. Migrations 0007–0009 are applied to the local development database and isolated `podlab_test` database; production remains untouched. The wallet transfer integration tests, Redis limiter tests, backend unit tests, frontend tests, backend vet/build, frontend build, and runtime privilege verification pass. The complete database-enabled service suite still has three separate container-service integration failures.
+Status: **wallet ledger, two-step internal transfers, shared PostgreSQL rate limiting, and expired-intent cleanup implemented and locally integrated**. Migrations 0007–0010 are applied to the local development database and isolated `podlab_test` database; production remains untouched. The wallet transfer integration tests, PostgreSQL limiter tests, backend unit tests, frontend tests, backend vet/build, frontend build, and runtime privilege verification pass. The complete database-enabled service suite still has three separate container-service integration failures.
 
 Scope: IDR wallet, append-only ledger behavior, internal transfer between existing PodLab users, and current mock payment intent flow. External payouts/withdrawals and live payment-provider integration remain out of scope.
 
@@ -144,7 +144,7 @@ The sender identity always comes from the validated Bearer access JWT. The API d
 
 Prepare persists the recipient wallet/user IDs, request hash, amount, currency, note, and idempotency key in `wallet_transfer_intents`; a unique sender-wallet/idempotency constraint prevents duplicate drafts. The intent expires five minutes after creation. The API returns the resolved recipient display name and registered email for review. The intent is owned by the sender user ID and cannot be confirmed by another account.
 
-Confirm verifies the current password with the stored Argon2id hash. The submitted password is not included in the request hash or persisted. The server enforces a maximum of Rp5,000,000 per transfer and Rp20,000,000 of outgoing transfers per Asia/Jakarta calendar day. Both routes share a Redis-backed fixed-window limit of 10 requests per minute per client IP across API instances. IP addresses are SHA-256 hashed before becoming Redis key material. If Redis is unavailable, the API fails closed with HTTP 503 rather than using a per-process fallback. Behind Vercel, set `PODLAB_TRUST_VERCEL_INGRESS=true` to use Vercel's overwritten single-IP `X-Forwarded-For` header; the value must parse as one IP address, and comma-separated chains are rejected. The flag remains false by default. Confirm rechecks available funds, the daily total, currency, and recipient overflow inside the transaction after acquiring wallet locks in stable UUID order. It also locks the intent row; successful transfer rows, wallet updates, debit/credit ledger entries, and completed intent state commit atomically. A repeated confirm returns the original transfer without moving funds again.
+Confirm verifies the current password with the stored Argon2id hash. The submitted password is not included in the request hash or persisted. The server enforces a maximum of Rp5,000,000 per transfer and Rp20,000,000 of outgoing transfers per Asia/Jakarta calendar day. Both routes share a PostgreSQL-backed fixed-window limit of 10 requests per minute per client IP across API instances. IP addresses are SHA-256 hashed before being stored in PostgreSQL. If PostgreSQL is unavailable, the API fails closed with HTTP 503 rather than using a per-process fallback. Behind Vercel, set `PODLAB_TRUST_VERCEL_INGRESS=true` to use Vercel's overwritten single-IP `X-Forwarded-For` header; the value must parse as one IP address, and comma-separated chains are rejected. The flag remains false by default. Confirm rechecks available funds, the daily total, currency, and recipient overflow inside the transaction after acquiring wallet locks in stable UUID order. It also locks the intent row; successful transfer rows, wallet updates, debit/credit ledger entries, and completed intent state commit atomically. A repeated confirm returns the original transfer without moving funds again.
 
 The runtime database role can SELECT/INSERT transfer intents and UPDATE only the `status`, `transfer_id`, and `confirmed_at` columns. It cannot change the draft's sender, recipient, amount, currency, idempotency key, or note. Transfer ledger history resolves the other account's display name and registered email using the authenticated wallet's own transfer row.
 
@@ -184,9 +184,9 @@ New registration creates user and initial empty wallet in the same PostgreSQL tr
 ## 9. Test evidence
 
 Verified unit tests:
-- Redis fixed-window rate limit allows 10 requests per client IP per minute across independent Redis clients;
-- Redis keys contain hashed client IPs rather than raw IP addresses;
-- Redis middleware returns 429 with Retry-After and fails closed with 503 when unavailable;
+- PostgreSQL fixed-window rate limit allows 10 requests per client IP per minute across independent limiter instances;
+- PostgreSQL stores hashed client IPs rather than raw IP addresses;
+- PostgreSQL middleware returns 429 with Retry-After and fails closed with 503 when unavailable;
 - positive amount validation;
 - IDR-only currency handling;
 - idempotency key validation;
@@ -251,6 +251,6 @@ Wallet transfer slice is verified locally, but the wider product remains unfinis
 - no AI/container billing beyond the existing mock/service billing slices;
 - no transfer fee policy, PIN/OTP step-up, transfer notifications, or dedicated fraud/risk controls yet;
 - expired pending/expired transfer intents are deleted after a 30-day retention period in batches by the hourly worker; completed intents are retained. Old idempotency keys can be reused after the expired intent is removed;
-- Redis rate limiting is shared across API instances and fails closed, but per-account/device controls, abuse analytics, and centralized monitoring are still future work;
+- PostgreSQL rate limiting is shared across API instances and fails closed, but per-account/device controls, abuse analytics, and centralized monitoring are still future work;
 - recipient-not-found responses disclose whether a registered email has a wallet to an authenticated caller. Review account-enumeration risk and add abuse monitoring before public exposure;
 - no complete production security audit.

@@ -20,7 +20,7 @@ func newTestRouter() http.Handler {
 		},
 		AllowedOrigins: []string{localFrontendOrigin, "https://podlab.example.com"},
 	}
-	return New(nil, cfg, nil)
+	return New(nil, cfg)
 }
 
 func TestAuthPreflightAllowsLocalFrontend(t *testing.T) {
@@ -132,7 +132,7 @@ func TestMockCompletionRouteRequiresAuthenticationWhenEnabled(t *testing.T) {
 			EnableMockPaymentCompletion: true,
 		},
 	}
-	r := New(nil, cfg, nil)
+	r := New(nil, cfg)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/dev/mock-payments/payment-1/complete", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -212,7 +212,7 @@ func TestCookieSessionRoutesRequireTrustedOrigin(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusServiceUnavailable {
-			t.Errorf("POST %s with trusted Origin status=%d, want 503 from unavailable test Redis", path, w.Code)
+			t.Errorf("POST %s with trusted Origin status=%d, want 503 from unavailable PostgreSQL rate-limit store", path, w.Code)
 		}
 	}
 }

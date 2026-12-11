@@ -62,8 +62,8 @@ BEGIN
       AND c.relkind IN ('r', 'p')
       AND c.relowner = owner_role_oid;
 
-    IF owned_table_count <> 13 THEN
-        RAISE EXCEPTION 'podlab_owner owns % application tables; expected 13', owned_table_count;
+    IF owned_table_count <> 14 THEN
+        RAISE EXCEPTION 'podlab_owner owns % application tables; expected 14', owned_table_count;
     END IF;
 END $$;
 

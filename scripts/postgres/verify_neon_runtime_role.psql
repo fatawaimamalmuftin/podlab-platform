@@ -7,7 +7,7 @@ DECLARE
     table_names text[] := ARRAY[
         'users', 'refresh_tokens', 'wallets', 'wallet_ledger_entries',
         'wallet_reservations', 'payments', 'payment_events', 'containers',
-        'container_jobs', 'ai_usage_records', 'wallet_transfers', 'wallet_transfer_intents'
+        'container_jobs', 'ai_usage_records', 'wallet_transfers', 'wallet_transfer_intents', 'rate_limit_buckets'
     ];
 BEGIN
     IF current_database() <> 'podlab' THEN
@@ -92,6 +92,14 @@ BEGIN
        OR has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'UPDATE')
        OR has_table_privilege('podlab_runtime', 'public.wallet_ledger_entries', 'UPDATE') THEN
         RAISE EXCEPTION 'podlab_runtime has an unexpected UPDATE privilege';
+    END IF;
+
+    IF NOT has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'UPDATE')
+       OR has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'DELETE')
+       OR NOT has_function_privilege('podlab_runtime', 'public.cleanup_expired_rate_limit_buckets(integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'podlab_runtime rate-limit privileges are not correct';
     END IF;
 
     IF NOT has_function_privilege('podlab_runtime', 'public.cleanup_expired_wallet_transfer_intents(integer)', 'EXECUTE') THEN
