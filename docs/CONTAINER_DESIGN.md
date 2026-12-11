@@ -1,6 +1,6 @@
 # PodLab — Container Management Design (Phase 5)
 
-Status: design gate; no container runtime implementation is authorized by this document alone.
+Status: local FakeRuntime slice implemented and tested. Docker-backed runtime remains a separate approval and security-review gate.
 
 ## Goals
 
