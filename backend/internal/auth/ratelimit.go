@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -99,12 +101,20 @@ func (l *RateLimiter) Allow(ip string) bool {
 }
 
 // RateLimitMiddleware returns a Gin handler that rate limits by client IP.
-// With no trusted proxies configured, Gin's ClientIP() falls back to the
-// direct connection remote address, so X-Forwarded-For from untrusted proxies
-// is never trusted.
-func RateLimitMiddleware(limiter *RateLimiter) gin.HandlerFunc {
+// Northflank's externally overwritten X-Envoy-External-Address header is
+// considered only when the application is explicitly configured for its
+// public ingress. All other forwarded headers remain untrusted.
+func RateLimitMiddleware(limiter *RateLimiter, trustNorthflankIngress bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !limiter.Allow(c.ClientIP()) {
+		clientIP := c.ClientIP()
+		if trustNorthflankIngress {
+			// Northflank's public ingress replaces this header with the
+			// connecting client IP. Do not enable this outside that ingress.
+			if forwardedIP := net.ParseIP(strings.TrimSpace(c.GetHeader("X-Envoy-External-Address"))); forwardedIP != nil {
+				clientIP = forwardedIP.String()
+			}
+		}
+		if !limiter.Allow(clientIP) {
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "too many requests"})
 			return
 		}

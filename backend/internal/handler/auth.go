@@ -33,12 +33,14 @@ type loginRequest struct {
 type AuthHandler struct {
 	svc           service.AuthService
 	refreshMaxAge int
+	secureCookie  bool
 }
 
-func NewAuthHandler(svc service.AuthService, refreshTTL time.Duration) *AuthHandler {
+func NewAuthHandler(svc service.AuthService, refreshTTL time.Duration, secureCookie bool) *AuthHandler {
 	return &AuthHandler{
 		svc:           svc,
 		refreshMaxAge: int(refreshTTL.Seconds()),
+		secureCookie:  secureCookie,
 	}
 }
 
@@ -104,7 +106,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	setRefreshCookie(c, refreshToken, h.refreshMaxAge)
+	setRefreshCookie(c, refreshToken, h.refreshMaxAge, h.secureCookie)
 	c.JSON(http.StatusOK, gin.H{"access_token": accessToken, "user": user})
 }
 
@@ -120,7 +122,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 	accessToken, newRefreshToken, err := h.svc.Refresh(c.Request.Context(), refreshToken)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidCredentials) {
-			clearRefreshCookie(c)
+			clearRefreshCookie(c, h.secureCookie)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return
 		}
@@ -128,7 +130,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		return
 	}
 
-	setRefreshCookie(c, newRefreshToken, h.refreshMaxAge)
+	setRefreshCookie(c, newRefreshToken, h.refreshMaxAge, h.secureCookie)
 	c.JSON(http.StatusOK, gin.H{"access_token": accessToken})
 }
 
@@ -139,7 +141,7 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "logout failed"})
 		return
 	}
-	clearRefreshCookie(c)
+	clearRefreshCookie(c, h.secureCookie)
 	c.JSON(http.StatusOK, gin.H{"status": "logged out"})
 }
 
@@ -166,20 +168,20 @@ func (h *AuthHandler) Me(c *gin.Context) {
 
 // setRefreshCookie sends the refresh token only as an HttpOnly cookie. It is
 // never placed in the response body.
-func setRefreshCookie(c *gin.Context, token string, maxAge int) {
+func setRefreshCookie(c *gin.Context, token string, maxAge int, secure bool) {
 	cookie := &http.Cookie{
 		Name:     cookieName,
 		Value:    token,
 		Path:     "/api/v1/auth",
 		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 	}
 	c.Header("Set-Cookie", cookie.String())
 }
 
 // clearRefreshCookie instructs the browser to delete the refresh cookie.
-func clearRefreshCookie(c *gin.Context) {
-	setRefreshCookie(c, "", -1)
+func clearRefreshCookie(c *gin.Context, secure bool) {
+	setRefreshCookie(c, "", -1, secure)
 }

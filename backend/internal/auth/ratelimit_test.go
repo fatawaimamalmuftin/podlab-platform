@@ -70,7 +70,7 @@ func TestRateLimitMiddlewareRejectsAfterLimit(t *testing.T) {
 	l := NewRateLimiter(1, time.Minute).withClock(fakeClock)
 
 	router := gin.New()
-	router.Use(RateLimitMiddleware(l))
+	router.Use(RateLimitMiddleware(l, false))
 	router.POST("/login", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 	now = time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -154,5 +154,57 @@ func TestRateLimiterBoundsClientBucketsAndFailsClosed(t *testing.T) {
 	}
 	if got := len(l.hits); got != 1 {
 		t.Fatalf("bucket count after cleanup=%d, want 1", got)
+	}
+}
+
+func TestRateLimitMiddlewareUsesNorthflankClientIPWhenEnabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	limiter := NewRateLimiter(1, time.Minute)
+	router := gin.New()
+	router.SetTrustedProxies(nil)
+	router.Use(RateLimitMiddleware(limiter, true))
+	router.GET("/login", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	request := func(clientIP string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/login", nil)
+		req.RemoteAddr = "192.0.2.10:12345"
+		req.Header.Set("X-Envoy-External-Address", clientIP)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	if got := request("203.0.113.10").Code; got != http.StatusOK {
+		t.Fatalf("first client status=%d, want 200", got)
+	}
+	if got := request("203.0.113.10").Code; got != http.StatusTooManyRequests {
+		t.Fatalf("repeat client status=%d, want 429", got)
+	}
+	if got := request("203.0.113.11").Code; got != http.StatusOK {
+		t.Fatalf("different client status=%d, want 200", got)
+	}
+}
+
+func TestRateLimitMiddlewareIgnoresNorthflankHeaderWhenDisabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	limiter := NewRateLimiter(1, time.Minute)
+	router := gin.New()
+	router.SetTrustedProxies(nil)
+	router.Use(RateLimitMiddleware(limiter, false))
+	router.GET("/login", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	request := func(headerIP string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/login", nil)
+		req.RemoteAddr = "192.0.2.10:12345"
+		req.Header.Set("X-Envoy-External-Address", headerIP)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	if got := request("203.0.113.10").Code; got != http.StatusOK {
+		t.Fatalf("first request status=%d, want 200", got)
+	}
+	if got := request("203.0.113.11").Code; got != http.StatusTooManyRequests {
+		t.Fatalf("spoofed header changed rate-limit identity, status=%d want 429", got)
 	}
 }

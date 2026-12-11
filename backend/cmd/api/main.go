@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"podlab/internal/config"
+	"podlab/internal/handler"
 	"podlab/internal/platform/postgres"
 	"podlab/internal/router"
 )
@@ -27,9 +28,14 @@ func main() {
 	}
 	defer db.Close()
 
+	appHandler := http.Handler(router.New(db, cfg))
+	if staticDir := os.Getenv("PODLAB_STATIC_DIR"); staticDir != "" {
+		appHandler = handler.ServeStaticFrontend(staticDir, appHandler)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.BindAddr(),
-		Handler:           router.New(db, cfg),
+		Handler:           appHandler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

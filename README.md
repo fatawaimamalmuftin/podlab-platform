@@ -29,6 +29,7 @@ It is built as a portfolio and learning project to demonstrate backend API desig
 | Background processing | Separate Go worker, PostgreSQL job queue, FakeRuntime |
 | Testing | Go test, race detector, Vitest, Testing Library |
 | Code quality | go vet, TypeScript, Oxlint |
+| Container build | Multi-stage Dockerfile, distroless non-root runtime |
 | Local database environment | Docker Engine, Docker Compose |
 
 Redis is not currently required by the implemented local proof of concept.
@@ -39,6 +40,8 @@ The application is split into two main parts:
 
 - `frontend/` — React single-page application and typed API client.
 - `backend/` — Go REST API and worker. Backend code follows a handler → service → repository structure.
+
+The root `Dockerfile` provides separate `api` and `worker` build targets. The `api` image includes the Vite production build and serves the frontend and REST API from the same origin; the `worker` image contains only the background worker binary.
 
 PostgreSQL stores accounts, refresh-token hashes, wallet balances and ledger entries, payment intents/events, container/job records, and AI usage records. The API and worker use a restricted runtime database role; schema migrations use a separate migrator role.
 
@@ -128,6 +131,8 @@ make run
 ```
 
 The API listens on `http://127.0.0.1:8080`.
+
+Local defaults keep the API and database loopback-bound, use `PODLAB_COOKIE_SECURE=false`, and allow only `http://127.0.0.1:5173` as a cross-origin frontend. For the Northflank preview, the Docker image serves the Vite build and Go API from the same HTTPS origin. The API uses `PODLAB_API_HOST=0.0.0.0`, `PODLAB_COOKIE_SECURE=true`, and `PODLAB_DB_SSLMODE=verify-full`; see [deploy/northflank/README.md](deploy/northflank/README.md) for the full setup. `PODLAB_ALLOWED_ORIGINS` remains a comma-separated list of exact origins; never use wildcard CORS origins with credentialed requests.
 
 Health endpoints:
 
@@ -221,13 +226,19 @@ The OpenAPI contract is maintained at [backend/api/openapi.yaml](backend/api/ope
 ## Security and limitations
 
 - Local API and PostgreSQL listeners are configured for loopback development.
-- The local refresh cookie uses `Secure=false` because the development app uses plain HTTP. HTTPS and a `Secure` cookie are mandatory before any hosted deployment.
-- The authentication rate limiter is process-local and is not shared across multiple API instances.
+- The local refresh cookie uses `Secure=false` because the development app uses plain HTTP. Set `PODLAB_COOKIE_SECURE=true` behind HTTPS; hosted bind mode rejects an insecure refresh cookie.
+- A remote PostgreSQL hostname requires `PODLAB_DB_SSLMODE=verify-full`; configure an explicit trusted CA if the provider does not use a system-trusted certificate.
+- CORS uses exact origins from `PODLAB_ALLOWED_ORIGINS`. The Northflank image builds the frontend with `VITE_API_BASE_URL=same-origin` and serves it from the Go API origin, preserving the first-party HttpOnly refresh-cookie flow.
+- The authentication rate limiter is process-local and is not shared across multiple API instances. Keep one API instance for the current portfolio preview. The optional `PODLAB_TRUST_NORTHFLANK_INGRESS` setting trusts Northflank's overwritten external-address header only when the service is reached through Northflank public ingress.
 - The payment provider and AI provider are mocks; their flows do not represent real external services.
 - FakeRuntime is not a container security boundary. It does not provide Docker isolation or execute untrusted workloads.
 - Production deployment requires a separate review of HTTPS, cookie settings, CORS origins, database TLS/networking, secrets management, rate limiting, provider integrations, and runtime isolation.
 
 Do not expose this local proof of concept to the public internet or deploy it as a production service in its current configuration.
+
+## Hosted portfolio preview
+
+The Dockerfile has two build targets: `api` builds the Go API and the React frontend into one same-origin service; `worker` builds the separate FakeRuntime worker. A Northflank deployment guide is available at [deploy/northflank/README.md](deploy/northflank/README.md). The hosted setup remains a portfolio preview only. Northflank's Sandbox includes up to US$20/month in resource usage, but total charges depend on service/database sizing, build usage, storage, and runtime. Review its billing threshold before provisioning; the default US$50 threshold is not a hard spend cap. See the [hosting guide](deploy/northflank/README.md) and its pricing cautions.
 
 ## Project documentation
 

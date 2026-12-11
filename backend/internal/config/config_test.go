@@ -11,6 +11,8 @@ const testJWTSecret = "test-secret-0123456789abcdef0123456789abcdef" // 40 bytes
 func TestLoad_DefaultsUseLoopback(t *testing.T) {
 	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
 	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PORT", "")
+	t.Setenv("PODLAB_COOKIE_SECURE", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -22,6 +24,9 @@ func TestLoad_DefaultsUseLoopback(t *testing.T) {
 	}
 	if cfg.API.Port != 8080 {
 		t.Errorf("API.Port = %d, want 8080", cfg.API.Port)
+	}
+	if cfg.Auth.CookieSecure {
+		t.Error("CookieSecure = true, want false for local HTTP defaults")
 	}
 	if got := cfg.BindAddr(); got != "127.0.0.1:8080" {
 		t.Errorf("BindAddr() = %q, want 127.0.0.1:8080", got)
@@ -44,13 +49,65 @@ func TestLoad_RejectsNonLoopbackAPIHost(t *testing.T) {
 	}
 }
 
-func TestLoad_RejectsNonLoopbackDBHost(t *testing.T) {
-	t.Setenv("PODLAB_DB_HOST", "10.0.0.9")
+func TestLoad_RejectsNonLoopbackDBHostWithoutVerifiedTLS(t *testing.T) {
+	t.Setenv("PODLAB_DB_HOST", "db.internal.example")
+	t.Setenv("PODLAB_DB_SSLMODE", "require")
 	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
 	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
 
 	if _, err := Load(); err == nil {
-		t.Fatal("Load() succeeded with non-loopback DB host, expected error")
+		t.Fatal("Load() succeeded with a remote DB host without verify-full TLS")
+	}
+}
+
+func TestLoad_AcceptsHostedConfigurationWithVerifiedTLS(t *testing.T) {
+	t.Setenv("PODLAB_API_HOST", "0.0.0.0")
+	t.Setenv("PODLAB_API_PORT", "")
+	t.Setenv("PORT", "8088")
+	t.Setenv("PODLAB_DB_HOST", "db.internal.example")
+	t.Setenv("PODLAB_DB_SSLMODE", "verify-full")
+	t.Setenv("PODLAB_COOKIE_SECURE", "true")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed for hosted config: %v", err)
+	}
+	if cfg.API.Host != "0.0.0.0" || cfg.API.Port != 8088 {
+		t.Errorf("API bind = %s, want 0.0.0.0:8088", cfg.BindAddr())
+	}
+	if cfg.Database.SSLMode != "verify-full" {
+		t.Errorf("Database.SSLMode = %q, want verify-full", cfg.Database.SSLMode)
+	}
+	if !cfg.Auth.CookieSecure {
+		t.Error("CookieSecure = false, want true")
+	}
+}
+
+func TestLoad_RejectsHostedBindWithoutSecureCookie(t *testing.T) {
+	t.Setenv("PODLAB_API_HOST", "0.0.0.0")
+	t.Setenv("PODLAB_COOKIE_SECURE", "false")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PODLAB_COOKIE_SECURE") {
+		t.Fatalf("Load() error = %v, want Secure cookie requirement", err)
+	}
+}
+
+func TestLoad_UsesPlatformPortWhenAPIPortIsUnset(t *testing.T) {
+	t.Setenv("PODLAB_API_PORT", "")
+	t.Setenv("PORT", "9000")
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg.API.Port != 9000 {
+		t.Errorf("API.Port = %d, want 9000", cfg.API.Port)
 	}
 }
 
@@ -246,5 +303,42 @@ func TestLoad_RejectsSecretFileSymlinks(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "do-not-load-through-symlink") {
 		t.Fatal("error exposed secret contents")
+	}
+}
+
+func TestLoad_ParsesExactAllowedOrigins(t *testing.T) {
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_ALLOWED_ORIGINS", "http://127.0.0.1:5173, https://podlab.example.com,https://podlab.example.com/")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "http://127.0.0.1:5173" || cfg.AllowedOrigins[1] != "https://podlab.example.com" {
+		t.Fatalf("AllowedOrigins = %#v, want two normalized exact origins", cfg.AllowedOrigins)
+	}
+}
+
+func TestLoad_RejectsWildcardAllowedOrigin(t *testing.T) {
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_ALLOWED_ORIGINS", "https://*.example.com")
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PODLAB_ALLOWED_ORIGINS") {
+		t.Fatalf("Load() error = %v, want exact-origin validation error", err)
+	}
+}
+
+func TestLoad_ConfiguresNorthflankIngressTrustOnlyWhenExplicit(t *testing.T) {
+	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
+	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
+	t.Setenv("PODLAB_TRUST_NORTHFLANK_INGRESS", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if !cfg.TrustNorthflankIngress {
+		t.Fatal("TrustNorthflankIngress = false, want true")
 	}
 }

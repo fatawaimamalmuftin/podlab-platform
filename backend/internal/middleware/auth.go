@@ -48,11 +48,20 @@ func CurrentUserID(c *gin.Context) (string, bool) {
 	return userID, ok
 }
 
-// CORSMiddleware allows one exact local frontend origin with credentials.
+// CORSMiddleware allows only configured exact frontend origins with credentials.
 // No wildcard origin is accepted.
-func CORSMiddleware(origin string) gin.HandlerFunc {
+func CORSMiddleware(origins []string) gin.HandlerFunc {
+	allowed := make(map[string]struct{}, len(origins))
+	for _, origin := range origins {
+		allowed[origin] = struct{}{}
+	}
+	if len(allowed) == 0 {
+		allowed["http://127.0.0.1:5173"] = struct{}{}
+	}
+
 	return func(c *gin.Context) {
-		if c.Request.Header.Get("Origin") == origin {
+		origin := c.Request.Header.Get("Origin")
+		if _, ok := allowed[origin]; ok {
 			c.Header("Vary", "Origin")
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Access-Control-Allow-Credentials", "true")

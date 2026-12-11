@@ -11,10 +11,12 @@ import (
 )
 
 type Config struct {
-	API      APIConfig
-	Database DatabaseConfig
-	Auth     AuthConfig
-	Payment  PaymentConfig
+	API                    APIConfig
+	Database               DatabaseConfig
+	Auth                   AuthConfig
+	Payment                PaymentConfig
+	AllowedOrigins         []string
+	TrustNorthflankIngress bool
 }
 
 type APIConfig struct {
@@ -28,6 +30,7 @@ type AuthConfig struct {
 	JWTAudience     string
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
+	CookieSecure    bool
 }
 
 type DatabaseConfig struct {
@@ -47,18 +50,19 @@ type PaymentConfig struct {
 
 func Load() (*Config, error) {
 	apiHost := env("PODLAB_API_HOST", "127.0.0.1")
-	if !isLoopback(apiHost) {
-		return nil, fmt.Errorf("PODLAB_API_HOST must be a loopback address (127.0.0.1, ::1, or localhost), got %q", apiHost)
+	if !isAllowedAPIHost(apiHost) {
+		return nil, fmt.Errorf("PODLAB_API_HOST must be loopback or the explicit wildcard bind 0.0.0.0/::, got %q", apiHost)
 	}
 
-	apiPort, err := parsePort(env("PODLAB_API_PORT", "8080"))
+	apiPort, err := parsePort(env("PODLAB_API_PORT", env("PORT", "8080")))
 	if err != nil {
 		return nil, fmt.Errorf("PODLAB_API_PORT: %w", err)
 	}
 
 	dbHost := env("PODLAB_DB_HOST", "127.0.0.1")
-	if !isLoopback(dbHost) {
-		return nil, fmt.Errorf("PODLAB_DB_HOST must be a loopback address, got %q", dbHost)
+	dbSSLMode := env("PODLAB_DB_SSLMODE", "disable")
+	if !isLoopback(dbHost) && dbSSLMode != "verify-full" {
+		return nil, fmt.Errorf("PODLAB_DB_SSLMODE must be verify-full when PODLAB_DB_HOST is not loopback")
 	}
 
 	dbPort, err := parsePort(env("PODLAB_DB_PORT", "5432"))
@@ -75,7 +79,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("PODLAB_DB_PASSWORD or PODLAB_DB_PASSWORD_FILE is required")
 	}
 	dbName := env("PODLAB_DB_NAME", "podlab")
-	dbSSLMode := env("PODLAB_DB_SSLMODE", "disable")
 	dbMaxOpenConns := 10
 	if v := env("PODLAB_DB_MAX_OPEN_CONNS", ""); v != "" {
 		n, err := strconv.Atoi(v)
@@ -105,12 +108,27 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("PODLAB_REFRESH_TOKEN_TTL: %w", err)
 	}
+	cookieSecure, err := strconv.ParseBool(env("PODLAB_COOKIE_SECURE", "false"))
+	if err != nil {
+		return nil, fmt.Errorf("PODLAB_COOKIE_SECURE must be true or false")
+	}
+	if !isLoopback(apiHost) && !cookieSecure {
+		return nil, fmt.Errorf("PODLAB_COOKIE_SECURE must be true when PODLAB_API_HOST is not loopback")
+	}
 
 	paymentProvider := env("PODLAB_PAYMENT_PROVIDER", "mock")
 	if paymentProvider != "mock" {
 		return nil, fmt.Errorf("PODLAB_PAYMENT_PROVIDER must be 'mock' in this phase, got %q", paymentProvider)
 	}
 	enableMockPaymentCompletion := env("PODLAB_ENABLE_MOCK_PAYMENT_COMPLETION", "false") == "true"
+	allowedOrigins, err := parseAllowedOrigins(env("PODLAB_ALLOWED_ORIGINS", "http://127.0.0.1:5173"))
+	if err != nil {
+		return nil, fmt.Errorf("PODLAB_ALLOWED_ORIGINS: %w", err)
+	}
+	trustNorthflankIngress, err := strconv.ParseBool(env("PODLAB_TRUST_NORTHFLANK_INGRESS", "false"))
+	if err != nil {
+		return nil, fmt.Errorf("PODLAB_TRUST_NORTHFLANK_INGRESS must be true or false")
+	}
 
 	return &Config{
 		API: APIConfig{
@@ -132,11 +150,14 @@ func Load() (*Config, error) {
 			JWTAudience:     jwtAudience,
 			AccessTokenTTL:  accessTokenTTL,
 			RefreshTokenTTL: refreshTokenTTL,
+			CookieSecure:    cookieSecure,
 		},
 		Payment: PaymentConfig{
 			Provider:                    paymentProvider,
 			EnableMockPaymentCompletion: enableMockPaymentCompletion,
 		},
+		AllowedOrigins:         allowedOrigins,
+		TrustNorthflankIngress: trustNorthflankIngress,
 	}, nil
 }
 
@@ -209,6 +230,36 @@ func parsePort(s string) (int, error) {
 		return 0, fmt.Errorf("out of range: %q", s)
 	}
 	return n, nil
+}
+
+func parseAllowedOrigins(value string) ([]string, error) {
+	parts := strings.Split(value, ",")
+	origins := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		origin := strings.TrimSpace(part)
+		if origin == "" {
+			continue
+		}
+		parsed, err := url.Parse(origin)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") || strings.Contains(origin, "*") {
+			return nil, fmt.Errorf("each origin must be an exact http(s) origin without a path, credentials, query, fragment, or wildcard")
+		}
+		normalized := parsed.Scheme + "://" + parsed.Host
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		origins = append(origins, normalized)
+	}
+	if len(origins) == 0 {
+		return nil, fmt.Errorf("at least one exact origin is required")
+	}
+	return origins, nil
+}
+
+func isAllowedAPIHost(s string) bool {
+	return isLoopback(s) || s == "0.0.0.0" || s == "::"
 }
 
 func isLoopback(s string) bool {

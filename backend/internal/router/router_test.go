@@ -18,6 +18,7 @@ func newTestRouter() http.Handler {
 			JWTIssuer:   "podlab",
 			JWTAudience: "podlab-api",
 		},
+		AllowedOrigins: []string{localFrontendOrigin, "https://podlab.example.com"},
 	}
 	return New(nil, cfg)
 }
@@ -61,6 +62,29 @@ func TestAuthPreflightRejectsUnlistedOrigin(t *testing.T) {
 
 	if w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("unexpected CORS permission for unlisted origin")
+	}
+}
+
+func TestAuthPreflightAllowsConfiguredHostedOrigin(t *testing.T) {
+	r := newTestRouter()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/login", nil)
+	req.Header.Set("Origin", "https://podlab.example.com")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent || w.Header().Get("Access-Control-Allow-Origin") != "https://podlab.example.com" {
+		t.Fatalf("status=%d allow-origin=%q", w.Code, w.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+func TestAuthPreflightRejectsOriginSuffixSpoof(t *testing.T) {
+	r := newTestRouter()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/login", nil)
+	req.Header.Set("Origin", "https://podlab.example.com.attacker.test")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("unexpected CORS permission for origin suffix spoof")
 	}
 }
 

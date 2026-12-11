@@ -19,11 +19,10 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
-	r.Use(middleware.CORSMiddleware("http://127.0.0.1:5173"))
+	r.Use(middleware.CORSMiddleware(cfg.AllowedOrigins))
 
-	// No trusted proxies: the POC is reached directly on loopback. Gin's
-	// ClientIP() then falls back to the direct connection remote address, so
-	// X-Forwarded-For from unknown proxies is never trusted.
+	// Forwarded client IP is trusted only through the explicit Northflank
+	// ingress header option; all ordinary forwarded headers remain untrusted.
 	r.SetTrustedProxies(nil)
 
 	health := handler.NewHealthHandler(service.NewHealth(repository.NewHealth(db)))
@@ -38,7 +37,7 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 		cfg.Auth.AccessTokenTTL,
 		cfg.Auth.RefreshTokenTTL,
 	)
-	authHandler := handler.NewAuthHandler(authSvc, cfg.Auth.RefreshTokenTTL)
+	authHandler := handler.NewAuthHandler(authSvc, cfg.Auth.RefreshTokenTTL, cfg.Auth.CookieSecure)
 
 	walletSvc := service.NewWalletService(db)
 	walletHandler := handler.NewWalletHandler(walletSvc)
@@ -89,8 +88,8 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 	authLimiter := auth.NewRateLimiter(5, time.Minute)
 
 	authGroup := r.Group("/api/v1/auth")
-	authGroup.POST("/register", auth.RateLimitMiddleware(authLimiter), authHandler.Register)
-	authGroup.POST("/login", auth.RateLimitMiddleware(authLimiter), authHandler.Login)
+	authGroup.POST("/register", auth.RateLimitMiddleware(authLimiter, cfg.TrustNorthflankIngress), authHandler.Register)
+	authGroup.POST("/login", auth.RateLimitMiddleware(authLimiter, cfg.TrustNorthflankIngress), authHandler.Login)
 	authGroup.POST("/refresh", authHandler.Refresh)
 	authGroup.POST("/logout", authHandler.Logout)
 	authGroup.GET("/me", middleware.AuthMiddleware(cfg.Auth), authHandler.Me)

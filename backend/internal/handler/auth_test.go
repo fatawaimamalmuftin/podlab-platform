@@ -101,7 +101,7 @@ func TestLoginSuccessKeepsRefreshTokenInHttpOnlyCookie(t *testing.T) {
 		access:  "access-token-value",
 		refresh: "refresh-token-secret-value",
 	}
-	h := NewAuthHandler(fake, time.Hour)
+	h := NewAuthHandler(fake, time.Hour, false)
 	r := newAuthRouter(h)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, newLoginRequest())
@@ -123,8 +123,28 @@ func TestLoginSuccessKeepsRefreshTokenInHttpOnlyCookie(t *testing.T) {
 	}
 }
 
+func TestLoginSecureCookieIsEnabledForHostedMode(t *testing.T) {
+	fake := &fakeAuthService{
+		user:    &service.UserDTO{ID: "user-1", Email: "user@example.com", DisplayName: "User", Role: "user"},
+		access:  "access-token-value",
+		refresh: "refresh-token-secret-value",
+	}
+	h := NewAuthHandler(fake, time.Hour, true)
+	r := newAuthRouter(h)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, newLoginRequest())
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d, want %d", w.Code, http.StatusOK)
+	}
+	cookie := w.Header().Get("Set-Cookie")
+	if !strings.Contains(cookie, "Secure") {
+		t.Fatalf("hosted refresh cookie missing Secure attribute: %s", cookie)
+	}
+}
+
 func TestLoginBadCredentials401(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{loginErr: service.ErrInvalidCredentials}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{loginErr: service.ErrInvalidCredentials}, time.Hour, false)
 	r := newAuthRouter(h)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, newLoginRequest())
@@ -137,7 +157,7 @@ func TestLoginBadCredentials401(t *testing.T) {
 }
 
 func TestLoginInternalError500(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{loginErr: errors.New("database unavailable")}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{loginErr: errors.New("database unavailable")}, time.Hour, false)
 	r := newAuthRouter(h)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, newLoginRequest())
@@ -150,7 +170,7 @@ func TestLoginInternalError500(t *testing.T) {
 }
 
 func TestRefreshInvalidCredentialsClearsCookie(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{refreshErr: service.ErrInvalidCredentials}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{refreshErr: service.ErrInvalidCredentials}, time.Hour, false)
 	r := newAuthRouter(h)
 	req := httptest.NewRequest(http.MethodPost, "/refresh", nil)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: "invalid-token"})
@@ -165,8 +185,25 @@ func TestRefreshInvalidCredentialsClearsCookie(t *testing.T) {
 	}
 }
 
+func TestRefreshInvalidCredentialsClearsSecureCookie(t *testing.T) {
+	h := NewAuthHandler(&fakeAuthService{refreshErr: service.ErrInvalidCredentials}, time.Hour, true)
+	r := newAuthRouter(h)
+	req := httptest.NewRequest(http.MethodPost, "/refresh", nil)
+	req.AddCookie(&http.Cookie{Name: cookieName, Value: "invalid-token"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d, want %d", w.Code, http.StatusUnauthorized)
+	}
+	cookie := w.Header().Get("Set-Cookie")
+	if !strings.Contains(cookie, "Secure") || !strings.Contains(cookie, "Max-Age=0") {
+		t.Fatalf("hosted cookie was not securely cleared: %s", cookie)
+	}
+}
+
 func TestRefreshInternalErrorPreservesCookie(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{refreshErr: errors.New("database unavailable")}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{refreshErr: errors.New("database unavailable")}, time.Hour, false)
 	r := newAuthRouter(h)
 	req := httptest.NewRequest(http.MethodPost, "/refresh", nil)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: "possibly-valid-token"})
@@ -182,7 +219,7 @@ func TestRefreshInternalErrorPreservesCookie(t *testing.T) {
 }
 
 func TestMeNotFoundReturns401(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{meErr: repository.ErrNotFound}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{meErr: repository.ErrNotFound}, time.Hour, false)
 	r := newAuthRouter(h)
 	req := httptest.NewRequest(http.MethodGet, "/me", nil)
 	req.Header.Set("Authorization", "Bearer "+makeToken(t))
@@ -194,7 +231,7 @@ func TestMeNotFoundReturns401(t *testing.T) {
 }
 
 func TestMeInternalErrorReturns500(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{meErr: errors.New("database unavailable")}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{meErr: errors.New("database unavailable")}, time.Hour, false)
 	r := newAuthRouter(h)
 	req := httptest.NewRequest(http.MethodGet, "/me", nil)
 	req.Header.Set("Authorization", "Bearer "+makeToken(t))
@@ -209,7 +246,7 @@ func TestMeInternalErrorReturns500(t *testing.T) {
 }
 
 func TestLogoutPersistenceFailureReturns500(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{logoutErr: errors.New("database unavailable")}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{logoutErr: errors.New("database unavailable")}, time.Hour, false)
 	r := newAuthRouter(h)
 	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: "refresh-token"})
@@ -224,7 +261,7 @@ func TestLogoutPersistenceFailureReturns500(t *testing.T) {
 }
 
 func TestLoginRejectsOversizedAndNonStrictJSON(t *testing.T) {
-	h := NewAuthHandler(&fakeAuthService{user: &service.UserDTO{ID: "user-1"}, access: "access", refresh: "refresh"}, time.Hour)
+	h := NewAuthHandler(&fakeAuthService{user: &service.UserDTO{ID: "user-1"}, access: "access", refresh: "refresh"}, time.Hour, false)
 	r := newAuthRouter(h)
 	tests := []struct {
 		name string
@@ -259,7 +296,7 @@ func TestRegisterRejectsOversizedAndUnknownJSONFields(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeAuthService{user: &service.UserDTO{ID: "user-1"}}
-			r := newAuthRouter(NewAuthHandler(fake, time.Hour))
+			r := newAuthRouter(NewAuthHandler(fake, time.Hour, false))
 			req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
