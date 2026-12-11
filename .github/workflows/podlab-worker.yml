@@ -22,22 +22,18 @@ jobs:
       PODLAB_COOKIE_SECURE: "false"
       PODLAB_ALLOWED_ORIGINS: http://127.0.0.1:5173
       PODLAB_TRUST_RENDER_INGRESS: "false"
-      PODLAB_DB_HOST: ${{ secrets.PODLAB_DB_HOST }}
-      PODLAB_DB_PORT: ${{ secrets.PODLAB_DB_PORT }}
-      PODLAB_DB_USER: ${{ secrets.PODLAB_DB_USER }}
-      PODLAB_DB_PASSWORD: ${{ secrets.PODLAB_DB_PASSWORD }}
-      PODLAB_DB_NAME: podlab
-      PODLAB_DB_SSLMODE: verify-full
-      PODLAB_DB_MAX_OPEN_CONNS: "2"
-      PODLAB_JWT_SECRET: ${{ secrets.PODLAB_JWT_SECRET }}
-      PODLAB_JWT_ISSUER: podlab
-      PODLAB_JWT_AUDIENCE: podlab-api
       PODLAB_PAYMENT_PROVIDER: mock
       PODLAB_WORKER_MAX_JOBS: "10"
 
     steps:
       - name: Check whether hosting secrets are ready
         id: readiness
+        env:
+          PODLAB_DB_HOST: ${{ secrets.PODLAB_DB_HOST }}
+          PODLAB_DB_PORT: ${{ secrets.PODLAB_DB_PORT }}
+          PODLAB_DB_USER: ${{ secrets.PODLAB_DB_USER }}
+          PODLAB_DB_PASSWORD: ${{ secrets.PODLAB_DB_PASSWORD }}
+          PODLAB_JWT_SECRET: ${{ secrets.PODLAB_JWT_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
@@ -73,4 +69,17 @@ jobs:
       - name: Process up to ten queued jobs
         if: steps.readiness.outputs.configured == 'true'
         working-directory: backend
+        env:
+          PODLAB_DB_HOST: ${{ secrets.PODLAB_DB_HOST }}
+          PODLAB_DB_PORT: ${{ secrets.PODLAB_DB_PORT }}
+          PODLAB_DB_USER: ${{ secrets.PODLAB_DB_USER }}
+          PODLAB_DB_PASSWORD: ${{ secrets.PODLAB_DB_PASSWORD }}
+          PODLAB_DB_NAME: podlab
+          PODLAB_DB_SSLMODE: verify-full
+          PODLAB_DB_MAX_OPEN_CONNS: "2"
+          PODLAB_JWT_SECRET: ${{ secrets.PODLAB_JWT_SECRET }}
+          PODLAB_JWT_ISSUER: podlab
+          PODLAB_JWT_AUDIENCE: podlab-api
+          PODLAB_PAYMENT_PROVIDER: mock
+          PODLAB_WORKER_MAX_JOBS: "10"
         run: go run ./cmd/worker
