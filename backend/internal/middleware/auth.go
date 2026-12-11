@@ -83,9 +83,9 @@ func CORSMiddleware(origins []string) gin.HandlerFunc {
 	}
 }
 
-// RequireTrustedOrigin protects cookie-authenticated endpoints from
-// cross-origin requests. These endpoints are browser-session-only and require
-// an exact Origin match; requests without Origin are rejected.
+// RequireTrustedOrigin protects authentication mutations from cross-origin
+// requests. These browser-session endpoints require an exact Origin match;
+// requests without Origin are rejected.
 func RequireTrustedOrigin(origins []string) gin.HandlerFunc {
 	allowed := make(map[string]struct{}, len(origins))
 	for _, origin := range origins {

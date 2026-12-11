@@ -1,6 +1,6 @@
 # PodLab — Wallet & Ledger Design
 
-Status: **wallet ledger, two-step internal transfers, shared PostgreSQL rate limiting, and expired-intent cleanup implemented and locally integrated**. Migrations 0007–0010 are applied to the local development database and isolated `podlab_test` database; production remains untouched. The wallet transfer integration tests, PostgreSQL limiter tests, backend unit tests, frontend tests, backend vet/build, frontend build, and runtime privilege verification pass. The complete database-enabled service suite still has three separate container-service integration failures.
+Status: **wallet ledger, two-step internal transfers, shared PostgreSQL rate limiting, and expired-intent cleanup implemented and hosted as a portfolio preview**. Migrations 0007–0010 are applied to the local development database, isolated `podlab_test` database, and Neon `main` on 2026-12-11. The complete database-enabled Go integration suite now passes, including container-service tests; backend race tests/vet/build and frontend tests/TypeScript/lint/build also pass. The hosted API uses the restricted `podlab_runtime` role and pooled Neon connection with `verify-full` TLS. Payment completion remains mock-only and disabled in the hosted environment; this is not a real-money wallet.
 
 Scope: IDR wallet, append-only ledger behavior, internal transfer between existing PodLab users, and current mock payment intent flow. External payouts/withdrawals and live payment-provider integration remain out of scope.
 

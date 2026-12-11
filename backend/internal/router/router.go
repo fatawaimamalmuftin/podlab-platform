@@ -100,10 +100,13 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 	authRateLimit := auth.PostgresRateLimitMiddleware(authLimiter, cfg.TrustRenderIngress, cfg.TrustVercelIngress)
 
 	authGroup := r.Group("/api/v1/auth")
-	authGroup.POST("/register", authRateLimit, authHandler.Register)
-	authGroup.POST("/login", authRateLimit, authHandler.Login)
-	authGroup.POST("/refresh", middleware.RequireTrustedOrigin(cfg.AllowedOrigins), authRateLimit, authHandler.Refresh)
-	authGroup.POST("/logout", middleware.RequireTrustedOrigin(cfg.AllowedOrigins), authRateLimit, authHandler.Logout)
+	// Require the exact frontend origin for all auth mutations. Login sets the
+	// refresh cookie, and register must not be triggerable cross-site.
+	trustedOrigin := middleware.RequireTrustedOrigin(cfg.AllowedOrigins)
+	authGroup.POST("/register", trustedOrigin, authRateLimit, authHandler.Register)
+	authGroup.POST("/login", trustedOrigin, authRateLimit, authHandler.Login)
+	authGroup.POST("/refresh", trustedOrigin, authRateLimit, authHandler.Refresh)
+	authGroup.POST("/logout", trustedOrigin, authRateLimit, authHandler.Logout)
 	authGroup.GET("/me", middleware.AuthMiddleware(cfg.Auth), authHandler.Me)
 
 	return r

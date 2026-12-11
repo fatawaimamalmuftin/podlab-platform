@@ -31,7 +31,7 @@ test-integration-env:
 	@test "$$(printenv PODLAB_RUN_DB_INTEGRATION)" = "1" || (echo "Set PODLAB_RUN_DB_INTEGRATION=1 first" && exit 1)
 	@test "$$(printenv PODLAB_TEST_DB_USER)" = "podlab_test" || (echo "Refusing integration tests unless PODLAB_TEST_DB_USER=podlab_test" && exit 1)
 	@test "$$(printenv PODLAB_TEST_DB_NAME)" = "podlab_test" || (echo "Refusing integration tests unless PODLAB_TEST_DB_NAME=podlab_test" && exit 1)
-	@test -n "$$(printenv PODLAB_TEST_DB_PASSWORD)$(printenv PODLAB_TEST_DB_PASSWORD_FILE)" || (echo "Set a dedicated test database password or password file" && exit 1)
+	@test -n "$$(printenv PODLAB_TEST_DB_PASSWORD)$$(printenv PODLAB_TEST_DB_PASSWORD_FILE)" || (echo "Set a dedicated test database password or password file" && exit 1)
 	cd $(BACKEND_DIR) && GOPROXY=off go test ./... -count=1
 
 vet:
