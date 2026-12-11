@@ -32,10 +32,9 @@ Register a fresh synthetic account in the UI. Do not reuse a real password.
 Mock completion is disabled by default. To demonstrate a wallet credit without spending money:
 
 1. Stop the local API process.
-2. Add `PODLAB_ENABLE_MOCK_PAYMENT_COMPLETION=true` to the ignored local `.env` file.
-3. Restart the API with `make run`.
-4. In the app, open **Pembayaran (mock)**, create a payment intent, then use the UI's mock-completion action if it is displayed.
-5. Return to **Wallet & transaksi** and verify the new ledger entry.
+2. Start it with the explicit local opt-in: `PODLAB_ENABLE_MOCK_PAYMENT_COMPLETION=true make run`.
+3. In the app, open **Pembayaran (mock)**, create a payment intent, then use the UI's mock-completion action.
+4. Return to **Wallet & transaksi** and verify the new ledger entry.
 
 This switch is for local development only. Never enable it in Vercel, production, or any public environment. A mock completion is not proof of a real payment.
 
