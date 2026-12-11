@@ -75,6 +75,8 @@ type LedgerEntryDTO struct {
 	ReservedAfterMinor  int64     `json:"reserved_balance_after_minor"`
 	ReferenceType       string    `json:"reference_type,omitempty"`
 	ReferenceID         string    `json:"reference_id,omitempty"`
+	CounterpartyName    string    `json:"counterparty_name,omitempty"`
+	CounterpartyEmail   string    `json:"counterparty_email,omitempty"`
 	CreatedAt           time.Time `json:"created_at"`
 }
 
@@ -789,6 +791,8 @@ func toLedgerEntryDTO(e *repository.LedgerEntry) *LedgerEntryDTO {
 		ReservedAfterMinor:  e.ReservedAfterMinor,
 		ReferenceType:       strValue(e.ReferenceType),
 		ReferenceID:         strValue(e.ReferenceID),
+		CounterpartyName:    strValue(e.CounterpartyName),
+		CounterpartyEmail:   strValue(e.CounterpartyEmail),
 		CreatedAt:           e.CreatedAt,
 	}
 }

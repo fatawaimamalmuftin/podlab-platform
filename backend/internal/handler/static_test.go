@@ -30,6 +30,9 @@ func TestServeStaticFrontendServesIndexAndAssets(t *testing.T) {
 		if w.Code != http.StatusOK || w.Body.String() != "<main>PodLab</main>" {
 			t.Errorf("GET %s = %d %q, want the SPA index", path, w.Code, w.Body.String())
 		}
+		if got := w.Header().Get("Content-Security-Policy"); got == "" {
+			t.Errorf("GET %s did not include Content-Security-Policy", path)
+		}
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/assets/app.js", nil)
@@ -37,6 +40,9 @@ func TestServeStaticFrontendServesIndexAndAssets(t *testing.T) {
 	handler.ServeHTTP(w, req)
 	if w.Code != http.StatusOK || w.Body.String() != "console.log('PodLab')" {
 		t.Fatalf("asset response = %d %q", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Security-Policy"); got == "" {
+		t.Fatal("static asset response did not include Content-Security-Policy")
 	}
 }
 
@@ -54,6 +60,9 @@ func TestServeStaticFrontendForwardsAPIAndHealthRoutes(t *testing.T) {
 		handler.ServeHTTP(w, req)
 		if w.Code != http.StatusAccepted {
 			t.Errorf("GET %s = %d, want forwarded status %d", path, w.Code, http.StatusAccepted)
+		}
+		if got := w.Header().Get("Content-Security-Policy"); got == "" {
+			t.Errorf("GET %s did not include Content-Security-Policy", path)
 		}
 	}
 }

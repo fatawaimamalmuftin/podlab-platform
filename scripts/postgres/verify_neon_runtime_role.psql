@@ -7,7 +7,7 @@ DECLARE
     table_names text[] := ARRAY[
         'users', 'refresh_tokens', 'wallets', 'wallet_ledger_entries',
         'wallet_reservations', 'payments', 'payment_events', 'containers',
-        'container_jobs', 'ai_usage_records'
+        'container_jobs', 'ai_usage_records', 'wallet_transfers', 'wallet_transfer_intents'
     ];
 BEGIN
     IF current_database() <> 'podlab' THEN
@@ -29,7 +29,8 @@ BEGIN
         RAISE EXCEPTION 'podlab_runtime role attributes are not restricted as expected';
     END IF;
 
-    IF pg_has_role('podlab_runtime', 'neon_superuser', 'MEMBER') THEN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'neon_superuser')
+       AND pg_has_role('podlab_runtime', 'neon_superuser', 'MEMBER') THEN
         RAISE EXCEPTION 'podlab_runtime must not be a member of neon_superuser';
     END IF;
 
@@ -76,7 +77,13 @@ BEGIN
        OR NOT has_table_privilege('podlab_runtime', 'public.container_jobs', 'INSERT')
        OR NOT has_table_privilege('podlab_runtime', 'public.container_jobs', 'UPDATE')
        OR NOT has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'SELECT')
-       OR NOT has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'INSERT') THEN
+       OR NOT has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_transfers', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_transfers', 'INSERT')
+       OR has_table_privilege('podlab_runtime', 'public.wallet_transfers', 'UPDATE')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'INSERT')
+       OR has_table_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'UPDATE') THEN
         RAISE EXCEPTION 'podlab_runtime is missing a required application privilege';
     END IF;
 
@@ -85,6 +92,28 @@ BEGIN
        OR has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'UPDATE')
        OR has_table_privilege('podlab_runtime', 'public.wallet_ledger_entries', 'UPDATE') THEN
         RAISE EXCEPTION 'podlab_runtime has an unexpected UPDATE privilege';
+    END IF;
+
+    IF NOT has_function_privilege('podlab_runtime', 'public.cleanup_expired_wallet_transfer_intents(integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'podlab_runtime cannot execute the restricted expired-intent cleanup function';
+    END IF;
+
+    IF has_table_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'sender_wallet_id', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'recipient_wallet_id', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'sender_user_id', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'recipient_user_id', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'idempotency_key', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'request_hash', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'amount_minor', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'currency', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'note', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'expires_at', 'UPDATE')
+       OR has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'created_at', 'UPDATE')
+       OR NOT has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'status', 'UPDATE')
+       OR NOT has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'transfer_id', 'UPDATE')
+       OR NOT has_column_privilege('podlab_runtime', 'public.wallet_transfer_intents', 'confirmed_at', 'UPDATE') THEN
+        RAISE EXCEPTION 'podlab_runtime wallet transfer intent column privileges are not restricted correctly';
     END IF;
 
     FOREACH table_name IN ARRAY table_names LOOP

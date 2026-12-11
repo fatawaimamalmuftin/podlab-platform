@@ -114,20 +114,43 @@ func renderClientIP(value string) string {
 	return ip.String()
 }
 
-// RateLimitMiddleware returns a Gin handler that rate limits by client IP.
-// Render documents X-Forwarded-For as the client-IP source behind its public
-// Cloudflare/load-balancer ingress. Trust it only when explicitly enabled;
-// all forwarded headers remain untrusted in other environments.
-func RateLimitMiddleware(limiter *RateLimiter, trustRenderIngress bool) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		clientIP := c.ClientIP()
-		if trustRenderIngress {
-			// Render's managed ingress appends the visitor address to this chain.
-			// Do not enable this outside Render's public ingress.
-			if forwardedIP := renderClientIP(c.GetHeader("X-Forwarded-For")); forwardedIP != "" {
-				clientIP = forwardedIP
-			}
+// rateLimitClientIP resolves the address used by request rate limiters.
+// Forwarded headers are trusted only when the matching managed ingress option
+// is explicitly enabled. All forwarded headers remain untrusted by default.
+func rateLimitClientIP(c *gin.Context, trustRenderIngress, trustVercelIngress bool) string {
+	if trustVercelIngress {
+		if forwardedIP := vercelClientIP(c.GetHeader("X-Forwarded-For")); forwardedIP != "" {
+			return forwardedIP
 		}
+	}
+
+	clientIP := c.ClientIP()
+	if trustRenderIngress {
+		// Render's managed ingress appends the visitor address to this chain.
+		// Do not enable this outside Render's public ingress.
+		if forwardedIP := renderClientIP(c.GetHeader("X-Forwarded-For")); forwardedIP != "" {
+			clientIP = forwardedIP
+		}
+	}
+	return clientIP
+}
+
+func vercelClientIP(value string) string {
+	// Vercel documents X-Forwarded-For as a single client public IP and
+	// overwrites it at ingress to prevent spoofing. Reject proxy chains.
+	if strings.Contains(value, ",") {
+		return ""
+	}
+	ip := net.ParseIP(strings.TrimSpace(value))
+	if ip == nil {
+		return ""
+	}
+	return ip.String()
+}
+
+func RateLimitMiddleware(limiter *RateLimiter, trustRenderIngress, trustVercelIngress bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		clientIP := rateLimitClientIP(c, trustRenderIngress, trustVercelIngress)
 		if !limiter.Allow(clientIP) {
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": "too many requests"})
 			return

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	testSecret   = "test-secret-0123456789abcdef0123456789abcdef" // 40 bytes
+	testSecret   = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" // 40 bytes
 	testIssuer   = "podlab"
 	testAudience = "podlab-api"
 	testUserID   = "user-123"

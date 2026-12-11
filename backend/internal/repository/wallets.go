@@ -31,6 +31,8 @@ type LedgerEntry struct {
 	RequestHash         string
 	Operation           string
 	AmountMinor         int64
+	CounterpartyName    *string
+	CounterpartyEmail   *string
 	Currency            string
 	AvailableDeltaMinor int64
 	ReservedDeltaMinor  int64
@@ -164,13 +166,28 @@ RETURNING id, created_at`
 // ListLedgerByWallet returns one page of ledger entries, newest first.
 func (r *WalletRepository) ListLedgerByWallet(ctx context.Context, ex executor, walletID string, limit, offset int) ([]*LedgerEntry, error) {
 	const q = `
-SELECT id, wallet_id, idempotency_key, request_hash, operation, amount_minor, currency,
-       available_delta_minor, reserved_delta_minor,
-       available_balance_after_minor, reserved_balance_after_minor,
-       reference_type, reference_id, created_at
-FROM wallet_ledger_entries
-WHERE wallet_id = $1
-ORDER BY created_at DESC, id DESC
+SELECT entry.id, entry.wallet_id, entry.idempotency_key, entry.request_hash, entry.operation, entry.amount_minor, entry.currency,
+       entry.available_delta_minor, entry.reserved_delta_minor,
+       entry.available_balance_after_minor, entry.reserved_balance_after_minor,
+       entry.reference_type, entry.reference_id,
+       CASE
+           WHEN transfer.id IS NULL THEN NULL
+           WHEN transfer.sender_wallet_id = entry.wallet_id THEN recipient.display_name
+           ELSE sender.display_name
+       END AS counterparty_name,
+       CASE
+           WHEN transfer.id IS NULL THEN NULL
+           WHEN transfer.sender_wallet_id = entry.wallet_id THEN recipient.email
+           ELSE sender.email
+       END AS counterparty_email,
+       entry.created_at
+FROM wallet_ledger_entries entry
+LEFT JOIN wallet_transfers transfer
+    ON entry.reference_type = 'transfer' AND transfer.id::text = entry.reference_id
+LEFT JOIN users sender ON sender.id = transfer.sender_user_id
+LEFT JOIN users recipient ON recipient.id = transfer.recipient_user_id
+WHERE entry.wallet_id = $1
+ORDER BY entry.created_at DESC, entry.id DESC
 LIMIT $2 OFFSET $3`
 
 	rows, err := ex.Query(ctx, q, walletID, limit, offset)
@@ -303,18 +320,20 @@ func scanLedgerRow(row pgx.Row) (*LedgerEntry, error) {
 
 func scanLedgerRows(rows pgx.Rows) (*LedgerEntry, error) {
 	var e LedgerEntry
-	var refType, refID pgtype.Text
+	var refType, refID, counterpartyName, counterpartyEmail pgtype.Text
 	err := rows.Scan(
 		&e.ID, &e.WalletID, &e.IdempotencyKey, &e.RequestHash, &e.Operation, &e.AmountMinor, &e.Currency,
 		&e.AvailableDeltaMinor, &e.ReservedDeltaMinor,
 		&e.AvailableAfterMinor, &e.ReservedAfterMinor,
-		&refType, &refID, &e.CreatedAt,
+		&refType, &refID, &counterpartyName, &counterpartyEmail, &e.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 	e.ReferenceType = textPtr(refType)
 	e.ReferenceID = textPtr(refID)
+	e.CounterpartyName = textPtr(counterpartyName)
+	e.CounterpartyEmail = textPtr(counterpartyEmail)
 	return &e, nil
 }
 

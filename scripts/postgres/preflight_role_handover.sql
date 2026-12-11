@@ -66,16 +66,16 @@ BEGIN
       AND c.relkind IN ('r', 'p')
       AND c.relowner = current_role_oid;
 
-    IF table_count <> 11 THEN
-        RAISE EXCEPTION 'Expected 11 application tables owned by podlab; found %', table_count;
+    IF table_count <> 13 THEN
+        RAISE EXCEPTION 'Expected 13 application tables owned by podlab; found %', table_count;
     END IF;
 
     SELECT COUNT(*), MIN(version), MAX(version)
     INTO migration_count, min_version, max_version
     FROM public.schema_migrations;
 
-    IF migration_count <> 6 OR min_version <> 1 OR max_version <> 6 THEN
-        RAISE EXCEPTION 'Expected schema migrations 1 through 6; found count %, min %, max %',
+    IF migration_count <> 9 OR min_version <> 1 OR max_version <> 9 THEN
+        RAISE EXCEPTION 'Expected schema migrations 1 through 9; found count %, min %, max %',
             migration_count, min_version, max_version;
     END IF;
 

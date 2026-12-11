@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   ApiError,
+  confirmWalletTransfer,
+  prepareWalletTransfer,
   getWallet,
   listWalletTransactions,
   type Wallet,
+  type WalletTransferIntent,
   type WalletTransaction,
   type User,
 } from './api'
@@ -16,6 +19,7 @@ type WalletPageProps = {
   accessToken: string
   isLoggingOut: boolean
   onBack: () => void
+  onTopUp: () => void
   onLogout: () => void
 }
 
@@ -39,7 +43,11 @@ function formatDate(value: string): string {
   })
 }
 
-function operationLabel(operation: string): string {
+function transactionLabel(transaction: WalletTransaction): string {
+  if (transaction.reference_type === 'transfer') {
+    return transaction.available_delta_minor < 0 ? 'Transfer saldo keluar' : 'Transfer saldo masuk'
+  }
+
   const labels: Record<string, string> = {
     credit: 'Dana masuk',
     debit: 'Dana keluar',
@@ -49,7 +57,7 @@ function operationLabel(operation: string): string {
     refund: 'Pengembalian dana',
   }
 
-  return labels[operation] ?? operation
+  return labels[transaction.operation] ?? transaction.operation
 }
 
 function operationPrefix(operation: string): string {
@@ -70,12 +78,22 @@ function getErrorMessage(error: unknown): string {
   return 'Tidak dapat memuat wallet. Pastikan API PodLab berjalan di 127.0.0.1:8080.'
 }
 
-function WalletPage({ user, accessToken, isLoggingOut, onBack, onLogout }: WalletPageProps) {
+function WalletPage({ user, accessToken, isLoggingOut, onBack, onTopUp, onLogout }: WalletPageProps) {
   const [data, setData] = useState<WalletData | null>(null)
   const [offset, setOffset] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   const [reloadCount, setReloadCount] = useState(0)
+  const [recipientEmail, setRecipientEmail] = useState('')
+  const [transferAmount, setTransferAmount] = useState('')
+  const [transferNote, setTransferNote] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [isPreparingTransfer, setIsPreparingTransfer] = useState(false)
+  const [isConfirmingTransfer, setIsConfirmingTransfer] = useState(false)
+  const [preparedTransfer, setPreparedTransfer] = useState<WalletTransferIntent | null>(null)
+  const [transferMessage, setTransferMessage] = useState('')
+  const [transferError, setTransferError] = useState('')
+  const [transferAttempt, setTransferAttempt] = useState<{ signature: string; key: string } | null>(null)
 
   useEffect(() => {
     let isActive = true
@@ -119,6 +137,95 @@ function WalletPage({ user, accessToken, isLoggingOut, onBack, onLogout }: Walle
   const hasPreviousPage = offset > 0
   const hasNextPage = (data?.transactions.length ?? 0) === pageSize
 
+  async function handlePrepareTransfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const amountMinor = Number(transferAmount)
+
+    setTransferMessage('')
+    setTransferError('')
+
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+      setTransferError('Masukkan nominal transfer dalam rupiah yang valid.')
+      return
+    }
+
+    setIsPreparingTransfer(true)
+    try {
+      const signature = `${recipientEmail.trim().toLowerCase()}|${amountMinor}|${transferNote.trim()}`
+      const idempotencyKey = transferAttempt?.signature === signature
+        ? transferAttempt.key
+        : `wallet-transfer-${window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
+      setTransferAttempt({ signature, key: idempotencyKey })
+
+      const result = await prepareWalletTransfer(
+        accessToken,
+        recipientEmail,
+        amountMinor,
+        transferNote,
+        idempotencyKey,
+      )
+
+      if (result.intent.status === 'completed') {
+        setTransferMessage(
+          `Transfer ${formatRupiah(result.intent.amount_minor, result.intent.currency)} ke ${result.intent.recipient_name} sebelumnya sudah berhasil.`,
+        )
+        setTransferAttempt(null)
+        setOffset(0)
+        setReloadCount((count) => count + 1)
+        return
+      }
+
+      setPreparedTransfer(result.intent)
+    } catch (error) {
+      setTransferError(getErrorMessage(error))
+      if (error instanceof ApiError && error.status === 410) {
+        setTransferAttempt(null)
+      }
+    } finally {
+      setIsPreparingTransfer(false)
+    }
+  }
+
+  async function handleConfirmTransfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!preparedTransfer) {
+      return
+    }
+
+    setTransferMessage('')
+    setTransferError('')
+    setIsConfirmingTransfer(true)
+
+    try {
+      const result = await confirmWalletTransfer(
+        accessToken,
+        preparedTransfer.id,
+        confirmPassword,
+      )
+
+      setTransferMessage(
+        `Transfer ${formatRupiah(result.transfer.amount_minor, result.transfer.currency)} ke ${result.transfer.recipient_name} berhasil.`,
+      )
+      setRecipientEmail('')
+      setTransferAmount('')
+      setTransferNote('')
+      setConfirmPassword('')
+      setPreparedTransfer(null)
+      setTransferAttempt(null)
+      setOffset(0)
+      setReloadCount((count) => count + 1)
+    } catch (error) {
+      setTransferError(getErrorMessage(error))
+      if (error instanceof ApiError && error.status === 410) {
+        setPreparedTransfer(null)
+        setTransferAttempt(null)
+      }
+    } finally {
+      setConfirmPassword('')
+      setIsConfirmingTransfer(false)
+    }
+  }
+
   return (
     <main className="wallet-shell">
       <header className="wallet-header">
@@ -129,6 +236,9 @@ function WalletPage({ user, accessToken, isLoggingOut, onBack, onLogout }: Walle
           <p className="description">Saldo dan riwayat transaksi milik {user.display_name}.</p>
         </div>
         <div className="wallet-actions">
+          <button className="primary-button" type="button" onClick={onTopUp}>
+            Top up saldo
+          </button>
           <button className="secondary-button" type="button" onClick={onBack}>
             Kembali ke dashboard
           </button>
@@ -173,6 +283,129 @@ function WalletPage({ user, accessToken, isLoggingOut, onBack, onLogout }: Walle
             </article>
           </section>
 
+          <section className="wallet-panel wallet-transfer-panel">
+            <div className="wallet-panel-heading">
+              <div>
+                <p className="section-label">KIRIM SALDO</p>
+                <h2>Transfer ke pengguna PodLab</h2>
+              </div>
+            </div>
+            <form className="wallet-transfer-form" onSubmit={handlePrepareTransfer}>
+              <label>
+                Email penerima
+                <input
+                  type="email"
+                  value={recipientEmail}
+                  onChange={(event) => setRecipientEmail(event.target.value)}
+                  placeholder="nama@email.com"
+                  autoComplete="email"
+                  required
+                  maxLength={254}
+                  disabled={Boolean(preparedTransfer)}
+                />
+              </label>
+              <label>
+                Nominal (IDR)
+                <input
+                  type="number"
+                  min="1"
+                  max="5000000"
+                  step="1"
+                  value={transferAmount}
+                  onChange={(event) => setTransferAmount(event.target.value)}
+                  placeholder="Contoh: 50000"
+                  required
+                  disabled={Boolean(preparedTransfer)}
+                />
+              </label>
+              <label>
+                Catatan (opsional)
+                <input
+                  type="text"
+                  value={transferNote}
+                  onChange={(event) => setTransferNote(event.target.value)}
+                  placeholder="Tambahkan catatan"
+                  maxLength={140}
+                  disabled={Boolean(preparedTransfer)}
+                />
+              </label>
+              {transferError && <p className="wallet-transfer-error" role="alert">{transferError}</p>}
+              {transferMessage && <p className="wallet-transfer-success" role="status">{transferMessage}</p>}
+              <div className="wallet-transfer-footer">
+                <small>Periksa identitas penerima sebelum mengirim. Batas Rp5.000.000 per transaksi dan Rp20.000.000 per hari (WIB).</small>
+                <button className="primary-button" type="submit" disabled={isPreparingTransfer || Boolean(preparedTransfer)}>
+                  {isPreparingTransfer ? 'Memeriksa penerima...' : 'Periksa transfer'}
+                </button>
+              </div>
+            </form>
+
+            {preparedTransfer && (
+              <section className="wallet-transfer-preview" aria-label="Konfirmasi detail transfer">
+                <div>
+                  <p className="section-label">PERIKSA SEBELUM KIRIM</p>
+                  <h3>Konfirmasi transfer</h3>
+                  <p>Pastikan nama dan email penerima serta nominal transfer sudah benar.</p>
+                </div>
+                <dl>
+                  <div>
+                    <dt>Penerima</dt>
+                    <dd>{preparedTransfer.recipient_name}</dd>
+                  </div>
+                  <div>
+                    <dt>Email</dt>
+                    <dd>{preparedTransfer.recipient_email}</dd>
+                  </div>
+                  <div>
+                    <dt>Nominal</dt>
+                    <dd>{formatRupiah(preparedTransfer.amount_minor, preparedTransfer.currency)}</dd>
+                  </div>
+                  {preparedTransfer.note && (
+                    <div>
+                      <dt>Catatan</dt>
+                      <dd>{preparedTransfer.note}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Batas konfirmasi</dt>
+                    <dd>{formatDate(preparedTransfer.expires_at)}</dd>
+                  </div>
+                </dl>
+                <form className="wallet-transfer-confirm-form" onSubmit={handleConfirmTransfer}>
+                  <label>
+                    Masukkan password untuk mengonfirmasi
+                    <input
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(event) => setConfirmPassword(event.target.value)}
+                      placeholder="Password akun saat ini"
+                      autoComplete="current-password"
+                      minLength={12}
+                      required
+                    />
+                  </label>
+                  <div className="wallet-transfer-footer">
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={isConfirmingTransfer}
+                      onClick={() => {
+                        setPreparedTransfer(null)
+                        setConfirmPassword('')
+                        setTransferAttempt(null)
+                        setTransferError('')
+                      }}
+                    >
+                      Ubah detail
+                    </button>
+                    <button className="primary-button" type="submit" disabled={isConfirmingTransfer}>
+                      {isConfirmingTransfer ? 'Memproses transfer...' : 'Konfirmasi dan kirim saldo'}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
+          </section>
+
           <section className="wallet-panel">
             <div className="wallet-panel-heading">
               <div>
@@ -189,8 +422,14 @@ function WalletPage({ user, accessToken, isLoggingOut, onBack, onLogout }: Walle
                 {data.transactions.map((transaction) => (
                   <li className="wallet-transaction" key={transaction.id}>
                     <div className="transaction-description">
-                      <strong>{operationLabel(transaction.operation)}</strong>
+                      <strong>{transactionLabel(transaction)}</strong>
                       <small>{formatDate(transaction.created_at)}</small>
+                      {transaction.counterparty_name && (
+                        <small>
+                          {transaction.available_delta_minor < 0 ? 'Kepada' : 'Dari'} {transaction.counterparty_name}
+                          {transaction.counterparty_email ? ` · ${transaction.counterparty_email}` : ''}
+                        </small>
+                      )}
                     </div>
                     <div className="transaction-amount">
                       <strong className={operationPrefix(transaction.operation) === '+' ? 'positive' : ''}>

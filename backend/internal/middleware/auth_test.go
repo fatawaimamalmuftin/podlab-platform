@@ -13,7 +13,7 @@ import (
 )
 
 var testCfg = config.AuthConfig{
-	JWTSecret:   "middleware-test-secret-0123456789abcdef", // 40 bytes
+	JWTSecret:   "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm", // 40 bytes
 	JWTIssuer:   "podlab",
 	JWTAudience: "podlab-api",
 }
@@ -170,5 +170,66 @@ func TestAuthMiddlewareRejectsMissingJTI(t *testing.T) {
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", w.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestRequireTrustedOrigin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(RequireTrustedOrigin([]string{"https://podlab.example.com"}))
+	router.POST("/cookie-session", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	cases := []struct {
+		name       string
+		origin     string
+		wantStatus int
+	}{
+		{name: "configured origin", origin: "https://podlab.example.com", wantStatus: http.StatusNoContent},
+		{name: "missing origin", origin: "", wantStatus: http.StatusForbidden},
+		{name: "unlisted origin", origin: "https://attacker.example", wantStatus: http.StatusForbidden},
+		{name: "suffix spoof", origin: "https://podlab.example.com.attacker.test", wantStatus: http.StatusForbidden},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/cookie-session", nil)
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status=%d, want %d", w.Code, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestSecurityHeadersMiddleware(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(SecurityHeadersMiddleware())
+	router.GET("/api/v1/profile", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	router.GET("/", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	apiRequest := httptest.NewRecorder()
+	router.ServeHTTP(apiRequest, httptest.NewRequest(http.MethodGet, "/api/v1/profile", nil))
+	expected := map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+		"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+		"Cache-Control":          "no-store",
+	}
+	for key, value := range expected {
+		if got := apiRequest.Header().Get(key); got != value {
+			t.Errorf("%s=%q, want %q", key, got, value)
+		}
+	}
+
+	frontendRequest := httptest.NewRecorder()
+	router.ServeHTTP(frontendRequest, httptest.NewRequest(http.MethodGet, "/", nil))
+	if got := frontendRequest.Header().Get("Cache-Control"); got != "" {
+		t.Errorf("frontend Cache-Control=%q, want no API cache override", got)
 	}
 }

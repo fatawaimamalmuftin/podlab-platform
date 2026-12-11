@@ -14,6 +14,8 @@ import (
 	"podlab/internal/handler"
 	"podlab/internal/platform/postgres"
 	"podlab/internal/router"
+
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -28,7 +30,25 @@ func main() {
 	}
 	defer db.Close()
 
-	appHandler := http.Handler(router.New(db, cfg))
+	redisOptions, err := redis.ParseURL(cfg.Redis.URL)
+	if err != nil {
+		log.Fatal("Redis configuration is invalid")
+	}
+	redisOptions.DialTimeout = 3 * time.Second
+	redisOptions.ReadTimeout = 2 * time.Second
+	redisOptions.WriteTimeout = 2 * time.Second
+	redisOptions.PoolSize = cfg.Database.MaxOpenConns
+	redisClient := redis.NewClient(redisOptions)
+	defer redisClient.Close()
+
+	redisCtx, redisCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := redisClient.Ping(redisCtx).Err(); err != nil {
+		redisCancel()
+		log.Fatal("Redis is unavailable; wallet transfer rate limiting requires Redis")
+	}
+	redisCancel()
+
+	appHandler := http.Handler(router.New(db, cfg, redisClient))
 	if staticDir := os.Getenv("PODLAB_STATIC_DIR"); staticDir != "" {
 		appHandler = handler.ServeStaticFrontend(staticDir, appHandler)
 	}

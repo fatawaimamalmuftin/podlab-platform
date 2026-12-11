@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,9 +44,16 @@ func integrationTestConfig(t *testing.T) *config.Config {
 		if err != nil {
 			t.Fatalf("load test database password: %v", err)
 		}
+		dbHost := os.Getenv("PODLAB_TEST_DB_HOST")
+		if dbHost == "" {
+			dbHost = "127.0.0.1"
+		}
+		if dbHost != "127.0.0.1" && dbHost != "localhost" && !strings.HasPrefix(dbHost, "/") {
+			t.Fatal("PODLAB_TEST_DB_HOST must be loopback or a local Unix socket path")
+		}
 		return &config.Config{
 			Database: config.DatabaseConfig{
-				Host:         "127.0.0.1",
+				Host:         dbHost,
 				Port:         5432,
 				User:         dbUser,
 				Password:     dbPassword,
@@ -75,6 +83,7 @@ func TestIntegrationTestConfigUsesDedicatedDatabaseName(t *testing.T) {
 	t.Setenv("PODLAB_TEST_DB_NAME", "podlab_test")
 	t.Setenv("PODLAB_TEST_DB_PASSWORD", "")
 	t.Setenv("PODLAB_TEST_DB_PASSWORD_FILE", "")
+	t.Setenv("PODLAB_TEST_DB_HOST", "")
 
 	cfg := integrationTestConfig(t)
 	if cfg.Database.User != "podlab_test" {
@@ -85,11 +94,28 @@ func TestIntegrationTestConfigUsesDedicatedDatabaseName(t *testing.T) {
 	}
 }
 
+func TestIntegrationTestConfigAllowsLocalUnixSocket(t *testing.T) {
+	t.Setenv("PODLAB_TEST_DB_USER", "podlab_test")
+	t.Setenv("PODLAB_TEST_DB_NAME", "podlab_test")
+	t.Setenv("PODLAB_TEST_DB_PASSWORD", "")
+	t.Setenv("PODLAB_TEST_DB_PASSWORD_FILE", "")
+	t.Setenv("PODLAB_TEST_DB_HOST", "/var/run/postgresql")
+
+	cfg := integrationTestConfig(t)
+	if cfg.Database.Host != "/var/run/postgresql" {
+		t.Fatalf("database host = %q, want local Unix socket", cfg.Database.Host)
+	}
+	if !strings.Contains(cfg.DatabaseURL(), "host=%2Fvar%2Frun%2Fpostgresql") {
+		t.Fatalf("DatabaseURL() does not encode the Unix socket path: %s", cfg.DatabaseURL())
+	}
+}
+
 func TestIntegrationTestConfigDefaultsDatabaseName(t *testing.T) {
 	t.Setenv("PODLAB_TEST_DB_USER", "podlab_test")
 	t.Setenv("PODLAB_TEST_DB_NAME", "")
 	t.Setenv("PODLAB_TEST_DB_PASSWORD", "")
 	t.Setenv("PODLAB_TEST_DB_PASSWORD_FILE", "")
+	t.Setenv("PODLAB_TEST_DB_HOST", "")
 
 	cfg := integrationTestConfig(t)
 	if cfg.Database.Name != "podlab_test" {

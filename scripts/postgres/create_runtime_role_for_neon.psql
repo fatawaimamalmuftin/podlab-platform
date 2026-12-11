@@ -24,8 +24,8 @@ BEGIN
     INTO migration_count, min_version, max_version
     FROM public.schema_migrations;
 
-    IF migration_count <> 6 OR min_version <> 1 OR max_version <> 6 THEN
-        RAISE EXCEPTION 'Expected migrations 1 through 6; found count %, min %, max %',
+    IF migration_count <> 9 OR min_version <> 1 OR max_version <> 9 THEN
+        RAISE EXCEPTION 'Expected migrations 1 through 9; found count %, min %, max %',
             migration_count, min_version, max_version;
     END IF;
 
@@ -36,8 +36,8 @@ BEGIN
       AND c.relkind IN ('r', 'p')
       AND c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user);
 
-    IF owned_table_count <> 11 THEN
-        RAISE EXCEPTION 'Expected database owner to own 11 application tables; found %', owned_table_count;
+    IF owned_table_count <> 13 THEN
+        RAISE EXCEPTION 'Expected database owner to own 13 application tables; found %', owned_table_count;
     END IF;
 
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'podlab_runtime') THEN
@@ -67,6 +67,10 @@ GRANT SELECT, INSERT ON TABLE public.payment_events TO podlab_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.containers TO podlab_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.container_jobs TO podlab_runtime;
 GRANT SELECT, INSERT ON TABLE public.ai_usage_records TO podlab_runtime;
+GRANT SELECT, INSERT ON TABLE public.wallet_transfers TO podlab_runtime;
+GRANT SELECT, INSERT ON TABLE public.wallet_transfer_intents TO podlab_runtime;
+GRANT UPDATE (status, transfer_id, confirmed_at) ON TABLE public.wallet_transfer_intents TO podlab_runtime;
+GRANT EXECUTE ON FUNCTION public.cleanup_expired_wallet_transfer_intents(INTEGER) TO podlab_runtime;
 
 COMMIT;
 
