@@ -187,6 +187,41 @@ func TestAIRoutesRequireAccessToken(t *testing.T) {
 	}
 }
 
+func TestAuthCredentialRoutesRequireTrustedOrigin(t *testing.T) {
+	r := newTestRouter()
+	paths := []string{
+		"/api/v1/auth/register",
+		"/api/v1/auth/login",
+	}
+
+	for _, path := range paths {
+		for _, origin := range []string{"", "https://attacker.example"} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"email":"victim@example.com","password":"attacker-controlled"}`))
+			req.Header.Set("Content-Type", "text/plain")
+			if origin != "" {
+				req.Header.Set("Origin", origin)
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Errorf("POST %s Origin=%q status=%d, want 403", path, origin, w.Code)
+			}
+		}
+
+		// A configured Origin passes the origin gate and reaches the rate
+		// limiter. The test router has no database pool, so the limiter fails
+		// closed with 503 before the handler can mutate state.
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "text/plain")
+		req.Header.Set("Origin", localFrontendOrigin)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusServiceUnavailable {
+			t.Errorf("POST %s with trusted Origin status=%d, want 503 from unavailable rate-limit store", path, w.Code)
+		}
+	}
+}
+
 func TestCookieSessionRoutesRequireTrustedOrigin(t *testing.T) {
 	r := newTestRouter()
 	paths := []string{

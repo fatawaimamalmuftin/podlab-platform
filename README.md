@@ -4,11 +4,11 @@ PodLab is a full-stack SaaS proof of concept that brings together account authen
 
 It is built as a portfolio and learning project to demonstrate backend API design, frontend integration, database transactions, idempotency, background job processing, and security-conscious development.
 
-> **Project status:** Local proof of concept. Payment and AI providers are deterministic mocks, and container lifecycle operations use FakeRuntime. This project does not process real money, call a real AI provider, or run user workloads in Docker. It is not production-ready.
+> **Project status:** Portfolio proof of concept with a hosted preview. Payment and AI providers are deterministic mocks, and container lifecycle operations use FakeRuntime. This project does not process real money, call a real AI provider, or run user workloads in Docker. It is not production-ready.
 
 ## Features
 
-- **Authentication:** Account registration and login, Argon2id password hashing, short-lived JWT access tokens, HttpOnly refresh-cookie sessions, refresh-token rotation, exact-Origin protection for refresh/logout, and PostgreSQL-shared rate limiting.
+- **Authentication:** Account registration and login, Argon2id password hashing, short-lived JWT access tokens, HttpOnly refresh-cookie sessions, refresh-token rotation, exact-Origin protection for register/login/refresh/logout, and PostgreSQL-shared rate limiting.
 - **Dashboard:** Authenticated workspace with account information, wallet summary, and navigation to the main modules.
 - **Wallet:** IDR balance and paginated transaction history backed by a PostgreSQL ledger. Balance changes are handled by backend services and transactional workflows, not direct client-side updates.
 - **Payments:** Create and check payment intents through a clearly labelled local mock provider. No real payment gateway, QRIS settlement, provider callback, or real-money transaction is enabled.

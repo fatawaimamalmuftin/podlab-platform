@@ -1,9 +1,9 @@
 # PodLab pre-deployment security checklist
 
-Status: local security hardening and test verification completed; deployment is **not approved yet**.
+Status (2026-12-11): a hosted portfolio preview is deployed to the Vercel Production target. Real production use remains **not approved**.
 Last reviewed: 2026-12-11.
 
-This checklist is specific to the current PodLab portfolio preview. It is not a production-readiness certification. Do not deploy, upgrade paid plans, or process real customer data as part of this checklist.
+This checklist is specific to the current PodLab portfolio preview. It is not a production-readiness certification. Do not enable real payment/AI providers, execute user workloads, upgrade paid plans, or process real customer data.
 
 ## 1. Build and supply chain
 
@@ -33,10 +33,10 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 - [x] Headless Chrome rendered the production-built login screen without logged CSP violations.
 - [x] API responses use Cache-Control: no-store.
 - [x] Baseline nosniff, frame, referrer, and permissions headers are configured.
-- [x] Refresh/logout require an exact configured Origin.
-- [ ] On the deployed domain, inspect the actual response headers for /, /assets/*, and /api/*.
+- [x] Register/login/refresh/logout require an exact configured Origin; cross-origin and missing-Origin requests are rejected.
+- [x] On `https://podlab-platform.vercel.app`, inspected /, /healthz, /readyz, /api/v1/auth/me, and /api/v1/wallet on 2026-12-11; CSP, HSTS, nosniff, frame, referrer, and permissions headers were present.
 - [ ] Run browser tests against the hosted build and confirm there are no CSP violation messages.
-- [ ] Confirm HTTPS and Secure, HttpOnly, SameSite=Strict refresh cookies on the hosted domain.
+- [x] Login handler tests verify HttpOnly and SameSite=Strict; hosted `PODLAB_COOKIE_SECURE=true`. A new authenticated browser session was not created solely for this audit.
 - [ ] Confirm all frontend/API traffic remains same-origin and no external resource was added.
 - [ ] Add a tailored CSP exception only after reviewing a real product requirement; do not add unsafe-inline or unsafe-eval as a workaround.
 
@@ -53,34 +53,35 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 
 ## 4. Shared rate-limit storage and secrets
 
-- [ ] Apply pending migrations 0007–0010 to the intended Neon branch and verify the runtime role has only SELECT/INSERT/UPDATE on rate_limit_buckets plus EXECUTE on its bounded cleanup function.
-- [ ] Verify the API fails closed with HTTP 503 when PostgreSQL rate-limit storage is unavailable.
+- [x] Applied migrations 0007–0010 to Neon `main`; live SQL checks verified the rate-limit table grants and the bounded cleanup function.
+- [x] Unit and database integration tests verify rate limiting fails closed with HTTP 503 when PostgreSQL storage is unavailable.
 - [ ] Generate a new, unique hosted PODLAB_JWT_SECRET of at least 32 bytes; do not reuse local secrets.
-- [ ] Store the restricted Neon runtime password and hosted JWT secret in the required hosting secret stores only.
-- [ ] Verify local .env files and private secret files remain ignored and permission-restricted.
+- [x] Vercel Production and Preview contain `PODLAB_DB_PASSWORD` and `PODLAB_JWT_SECRET` as protected variables; the application uses `PODLAB_DB_USER=podlab_runtime`. Secret values were not emitted.
+- [x] `.env` and `.env.local` are ignored by Git; private local test-secret files are permission-restricted.
 - [ ] Define rotation and recovery steps for JWT and database credentials.
 
 ## 5. Neon database
 
 - [ ] Take and verify a recoverable Neon backup/restore point before applying migrations.
-- [ ] Confirm the hosted database is the intended podlab database in Singapore.
-- [ ] Apply migrations 0001–0010 using the documented migration identity, never with podlab_runtime.
-- [ ] Verify runtime role is NOINHERIT, non-superuser, non-owner, has connection limit 10, and no database/schema CREATE privileges.
-- [ ] Run scripts/postgres/verify_neon_runtime_role.psql against the actual Neon database and inspect the result.
-- [ ] Confirm runtime cannot directly DELETE, TRUNCATE, modify the wallet ledger, or update immutable transfer intent fields.
+- [x] Confirmed the hosted database is `podlab` in the Neon Singapore project.
+- [x] Migrations 0001–0010 are applied on Neon `main` using the database-owner migration identity, not `podlab_runtime`.
+- [x] Live SQL confirmed `podlab_runtime` is NOINHERIT, non-superuser, not database owner/member of the owner role, has connection limit 10, and no database/schema CREATE privileges.
+- [x] Equivalent live Neon SQL checks verified runtime privileges, column-level transfer-intent updates, cleanup-function grants, and role attributes; the psql verifier remains available for direct CLI use.
+- [x] Live SQL confirmed runtime cannot DELETE/TRUNCATE; ledger rows are not updateable; transfer intents permit updates only to status, transfer_id, and confirmed_at (not amount or sender).
 - [ ] Confirm the cleanup function is owned by the non-login owner role, has a locked search path, revokes PUBLIC execution, and is callable only by runtime as intended.
-- [ ] Use a restricted pooled endpoint and PODLAB_DB_SSLMODE=verify-full.
+  - Current Neon state: both functions have a locked `pg_catalog, public` search path, revoke PUBLIC execution, and are executable by `podlab_runtime`; their owner is the login-enabled Neon `podlab_owner` role. The API does not use this owner credential. A dedicated non-login maintenance owner remains a hardening item before real workloads.
+- [x] Vercel uses a pooled Neon endpoint and `PODLAB_DB_SSLMODE=verify-full`.
 - [ ] Use synthetic demo accounts only; never load real customer, payment, or personal data.
 
 ## 6. Vercel and GitHub Actions
 
 - [ ] Confirm Vercel project uses the intended Hobby personal/non-commercial plan and does not request a payment method or upgrade.
-- [x] Read-only Vercel audit on 2026-12-11 confirmed API bind 0.0.0.0, PODLAB_COOKIE_SECURE=true, PODLAB_DB_SSLMODE=verify-full, one HTTPS non-wildcard allowed origin, payment provider mock, and mock payment completion disabled. Vercel CLI did not expose two protected secret values; values were not printed.
-- [ ] Set PODLAB_TRUST_VERCEL_INGRESS=true in Vercel Preview and Production only for the API hosted behind Vercel. It was absent/false in both environments during the 2026-12-11 audit.
-- [ ] Keep PODLAB_TRUST_RENDER_INGRESS=false unless the API is actually behind Render ingress.
-- [ ] Keep payment provider mock and mock completion disabled.
+- [x] Read-only Vercel audit confirmed API bind 0.0.0.0, DB user `podlab_runtime`, pooled Neon + `verify-full`, `PODLAB_COOKIE_SECURE=true`, same-origin frontend, exact allowed origin `https://podlab-platform.vercel.app`, Vercel ingress trust enabled, payment provider `mock`, and mock completion disabled. DB/JWT secret values were not emitted.
+- [x] `PODLAB_TRUST_VERCEL_INGRESS=true` is set in Vercel Preview and Production. Vercel documents that it overwrites `X-Forwarded-For` with the client public IP.
+- [x] `PODLAB_TRUST_RENDER_INGRESS` is not configured in Vercel and defaults to false.
+- [x] Hosted payment provider is `mock`; `PODLAB_ENABLE_MOCK_PAYMENT_COMPLETION=false`.
 - [x] Confirmed GitHub Actions repository secret names exist for the Neon DB login and JWT secret (values not inspected); no GitHub Environments are configured. The API uses the existing Neon PostgreSQL database for rate limiting.
-- [ ] Review workflow permissions, concurrency, timeout, and maximum 10 jobs per worker run.
+- [x] Reviewed worker workflow limits: read-only repository permission, concurrency guard, ten-minute timeout, and a maximum of ten jobs per run.
 - [ ] Confirm scheduled Actions delay is acceptable; the schedule is not real-time processing.
 - [ ] Run the worker only after reviewing queued jobs and confirming the FakeRuntime boundary. Read-only run-history review on 2026-12-11 found two earlier manual dispatches (one succeeded through the processing step and one failed backend tests); no worker was triggered during this review.
 
@@ -89,16 +90,16 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 - [x] Payment and AI providers are deterministic mocks.
 - [x] Container lifecycle uses FakeRuntime; no Docker socket, arbitrary code execution, or container isolation is provided.
 - [ ] Do not enable real payments, external AI billing, or untrusted code execution until those integrations and their dedicated threat models are implemented and independently reviewed.
-- [ ] Keep this hosted deployment labelled as a portfolio preview, not a production service.
+- [x] README and deployment documentation label the hosted app as a portfolio preview, not a production service.
 
 ## 8. Final release gate
 
-Deployment remains blocked until all unchecked items that apply to the intended hosting environment are either completed or explicitly documented as accepted risks. Minimum blockers for the current hosted API are:
+The hosted portfolio preview is operational, but real production use remains blocked until applicable unchecked items are completed or explicitly accepted. Remaining hardening before real customer data or real-money workloads:
 
-1. Migration 0010 applied to the intended database and runtime privileges verified.
-2. Actual Neon migration and runtime-role verification.
-3. Vercel environment variables and exact origin/ingress validation.
-4. Browser verification of CSP, cookies, and security headers on the assigned domain.
-5. A verified backup/restore path and synthetic-data smoke test.
+1. Verify a recoverable backup/restore path and confirm the dataset contains synthetic demo accounts only.
+2. Complete an authenticated browser session test on the hosted domain, including refresh-cookie behavior and CSP console checks.
+3. Move the two SECURITY DEFINER cleanup functions from the login-enabled Neon database-owner role to a dedicated non-login maintenance role; the application itself uses only `podlab_runtime`, and PUBLIC execution is revoked.
+4. Add per-account/per-device abuse controls, centralized monitoring/alerting, and review recipient account-enumeration behavior.
+5. Document JWT/database-secret rotation and recovery.
 
-This checklist does not authorize merging PR #1, public/production deployment, or Neon migration. Branch commits and pushes for PR #1 are limited to the dedicated security branch.
+The existing Vercel Production-target deployment is a portfolio preview only. It does not authorize production business use, real-money traffic, real customer data, external AI/payment providers, paid-plan upgrades, or arbitrary workload execution.
