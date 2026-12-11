@@ -100,18 +100,32 @@ func (l *RateLimiter) Allow(ip string) bool {
 	return true
 }
 
+// renderClientIP returns the final address in Render's X-Forwarded-For
+// chain when it is valid. A malformed final address falls back to the socket peer.
+func renderClientIP(value string) string {
+	parts := strings.Split(value, ",")
+	if len(parts) == 0 {
+		return ""
+	}
+	ip := net.ParseIP(strings.TrimSpace(parts[len(parts)-1]))
+	if ip == nil {
+		return ""
+	}
+	return ip.String()
+}
+
 // RateLimitMiddleware returns a Gin handler that rate limits by client IP.
-// Northflank's externally overwritten X-Envoy-External-Address header is
-// considered only when the application is explicitly configured for its
-// public ingress. All other forwarded headers remain untrusted.
-func RateLimitMiddleware(limiter *RateLimiter, trustNorthflankIngress bool) gin.HandlerFunc {
+// Render documents X-Forwarded-For as the client-IP source behind its public
+// Cloudflare/load-balancer ingress. Trust it only when explicitly enabled;
+// all forwarded headers remain untrusted in other environments.
+func RateLimitMiddleware(limiter *RateLimiter, trustRenderIngress bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		clientIP := c.ClientIP()
-		if trustNorthflankIngress {
-			// Northflank's public ingress replaces this header with the
-			// connecting client IP. Do not enable this outside that ingress.
-			if forwardedIP := net.ParseIP(strings.TrimSpace(c.GetHeader("X-Envoy-External-Address"))); forwardedIP != nil {
-				clientIP = forwardedIP.String()
+		if trustRenderIngress {
+			// Render's managed ingress appends the visitor address to this chain.
+			// Do not enable this outside Render's public ingress.
+			if forwardedIP := renderClientIP(c.GetHeader("X-Forwarded-For")); forwardedIP != "" {
+				clientIP = forwardedIP
 			}
 		}
 		if !limiter.Allow(clientIP) {

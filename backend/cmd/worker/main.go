@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +18,11 @@ import (
 )
 
 func main() {
+	maxJobs, err := workerMaxJobs(os.Getenv("PODLAB_WORKER_MAX_JOBS"))
+	if err != nil {
+		log.Fatal("invalid worker job limit")
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatal("load configuration failed")
@@ -36,9 +43,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// This phase uses only an in-memory FakeRuntime. It never connects to Docker.
-	worker := service.NewContainerService(db, containerruntime.NewFakeRuntime())
+	// This phase uses a stateless FakeRuntime adapter; durable lifecycle state lives in PostgreSQL. It never connects to Docker.
+	worker := service.NewContainerService(db, containerruntime.NewStatelessFakeRuntime())
 	log.Print("PodLab FakeRuntime worker started")
+	processedJobs := 0
 
 	for {
 		select {
@@ -50,16 +58,45 @@ func main() {
 
 		processed, err := worker.ProcessNextJob(ctx, workerID)
 		if err != nil {
+			if maxJobs > 0 {
+				log.Fatal("container job processing failed")
+			}
 			log.Print("container job processing failed; retrying")
 			if !sleep(ctx, 2*time.Second) {
 				return
 			}
 			continue
 		}
-		if !processed && !sleep(ctx, time.Second) {
+		if !processed {
+			if maxJobs > 0 {
+				log.Printf("worker queue drained after %d jobs", processedJobs)
+				return
+			}
+			if !sleep(ctx, time.Second) {
+				return
+			}
+			continue
+		}
+
+		processedJobs++
+		if maxJobs > 0 && processedJobs >= maxJobs {
+			log.Printf("worker job limit reached: %d", processedJobs)
 			return
 		}
 	}
+}
+
+func workerMaxJobs(value string) (int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, nil
+	}
+
+	maxJobs, err := strconv.Atoi(value)
+	if err != nil || maxJobs < 1 || maxJobs > 100 {
+		return 0, fmt.Errorf("PODLAB_WORKER_MAX_JOBS must be between 1 and 100")
+	}
+	return maxJobs, nil
 }
 
 func sleep(ctx context.Context, duration time.Duration) bool {

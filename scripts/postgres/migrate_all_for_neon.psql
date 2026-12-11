@@ -1,0 +1,52 @@
+-- Neon-compatible bootstrap for a freshly created Neon database.
+-- Neon roles are not PostgreSQL SUPERUSERs; do not use migrate_all_as_bootstrap.psql here.
+\set ON_ERROR_STOP on
+BEGIN;
+
+DO $$
+DECLARE
+    database_owner oid;
+    app_table_count integer;
+BEGIN
+    IF current_database() <> 'podlab' THEN
+        RAISE EXCEPTION 'Connect to the Neon database named podlab';
+    END IF;
+
+    SELECT datdba INTO database_owner
+    FROM pg_database
+    WHERE datname = current_database();
+
+    IF database_owner <> (SELECT oid FROM pg_roles WHERE rolname = current_user) THEN
+        RAISE EXCEPTION 'Run migrations as the owner of database podlab';
+    END IF;
+
+    IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+        RAISE EXCEPTION 'Database is not fresh; schema_migrations already exists';
+    END IF;
+
+    SELECT COUNT(*) INTO app_table_count
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p');
+
+    IF app_table_count <> 0 THEN
+        RAISE EXCEPTION 'Database is not fresh; public schema contains % tables', app_table_count;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'podlab_runtime') THEN
+        RAISE EXCEPTION 'podlab_runtime already exists; inspect the database instead of rerunning bootstrap';
+    END IF;
+END $$;
+
+\ir ../../backend/migrations/0001_baseline.sql
+\ir ../../backend/migrations/0002_auth.sql
+\ir ../../backend/migrations/0003_wallet.sql
+\ir ../../backend/migrations/0004_payment.sql
+\ir ../../backend/migrations/0005_containers.sql
+\ir ../../backend/migrations/0006_ai_marketplace.sql
+COMMIT;
+
+SELECT version, name
+FROM public.schema_migrations
+ORDER BY version;

@@ -7,7 +7,7 @@ COPY frontend/ ./
 ENV VITE_API_BASE_URL=same-origin
 RUN npm run build
 
-# Build both Go processes once; Northflank selects the api or worker target.
+# Build both Go processes once; the final stage serves the api target by default; the worker target is built separately.
 FROM golang:1.27-alpine AS backend-build
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./

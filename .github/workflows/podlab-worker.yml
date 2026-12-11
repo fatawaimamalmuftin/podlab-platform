@@ -1,0 +1,76 @@
+name: PodLab FakeRuntime worker
+
+on:
+  schedule:
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: podlab-fakeruntime-worker
+  cancel-in-progress: false
+
+jobs:
+  process-queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PODLAB_API_HOST: 127.0.0.1
+      PODLAB_API_PORT: "8080"
+      PODLAB_COOKIE_SECURE: "false"
+      PODLAB_ALLOWED_ORIGINS: http://127.0.0.1:5173
+      PODLAB_TRUST_RENDER_INGRESS: "false"
+      PODLAB_DB_HOST: ${{ secrets.PODLAB_DB_HOST }}
+      PODLAB_DB_PORT: ${{ secrets.PODLAB_DB_PORT }}
+      PODLAB_DB_USER: ${{ secrets.PODLAB_DB_USER }}
+      PODLAB_DB_PASSWORD: ${{ secrets.PODLAB_DB_PASSWORD }}
+      PODLAB_DB_NAME: podlab
+      PODLAB_DB_SSLMODE: verify-full
+      PODLAB_DB_MAX_OPEN_CONNS: "2"
+      PODLAB_JWT_SECRET: ${{ secrets.PODLAB_JWT_SECRET }}
+      PODLAB_JWT_ISSUER: podlab
+      PODLAB_JWT_AUDIENCE: podlab-api
+      PODLAB_PAYMENT_PROVIDER: mock
+      PODLAB_WORKER_MAX_JOBS: "10"
+
+    steps:
+      - name: Check whether hosting secrets are ready
+        id: readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=false
+          for name in PODLAB_DB_HOST PODLAB_DB_PORT PODLAB_DB_USER PODLAB_DB_PASSWORD PODLAB_JWT_SECRET; do
+            if [[ -z "${!name}" ]]; then
+              missing=true
+            fi
+          done
+          if [[ "$missing" == true ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Neon hosting secrets are not configured yet; skipping this scheduled run."
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check out repository
+        if: steps.readiness.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        if: steps.readiness.outputs.configured == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Test backend packages
+        if: steps.readiness.outputs.configured == 'true'
+        working-directory: backend
+        run: go test ./...
+
+      - name: Process up to ten queued jobs
+        if: steps.readiness.outputs.configured == 'true'
+        working-directory: backend
+        run: go run ./cmd/worker

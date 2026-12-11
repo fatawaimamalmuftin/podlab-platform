@@ -1,0 +1,100 @@
+-- Read-only privilege verification for a Neon runtime login.
+\set ON_ERROR_STOP on
+
+DO $$
+DECLARE
+    table_name text;
+    table_names text[] := ARRAY[
+        'users', 'refresh_tokens', 'wallets', 'wallet_ledger_entries',
+        'wallet_reservations', 'payments', 'payment_events', 'containers',
+        'container_jobs', 'ai_usage_records'
+    ];
+BEGIN
+    IF current_database() <> 'podlab' THEN
+        RAISE EXCEPTION 'Connect to the database named podlab';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = 'podlab_runtime'
+          AND rolcanlogin
+          AND NOT rolsuper
+          AND NOT rolcreatedb
+          AND NOT rolcreaterole
+          AND NOT rolreplication
+          AND NOT rolbypassrls
+          AND NOT rolinherit
+          AND rolconnlimit = 10
+    ) THEN
+        RAISE EXCEPTION 'podlab_runtime role attributes are not restricted as expected';
+    END IF;
+
+    IF pg_has_role('podlab_runtime', 'neon_superuser', 'MEMBER') THEN
+        RAISE EXCEPTION 'podlab_runtime must not be a member of neon_superuser';
+    END IF;
+
+    IF NOT has_database_privilege('podlab_runtime', 'podlab', 'CONNECT')
+       OR has_database_privilege('podlab_runtime', 'podlab', 'CREATE')
+       OR has_database_privilege('podlab_runtime', 'podlab', 'TEMPORARY') THEN
+        RAISE EXCEPTION 'podlab_runtime database privileges are not correct';
+    END IF;
+
+    IF NOT has_schema_privilege('podlab_runtime', 'public', 'USAGE')
+       OR has_schema_privilege('podlab_runtime', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'podlab_runtime schema privileges are not correct';
+    END IF;
+
+    IF has_table_privilege('podlab_runtime', 'public.schema_migrations', 'SELECT')
+       OR has_table_privilege('podlab_runtime', 'public.schema_migrations', 'INSERT')
+       OR has_table_privilege('podlab_runtime', 'public.schema_migrations', 'UPDATE')
+       OR has_table_privilege('podlab_runtime', 'public.schema_migrations', 'DELETE') THEN
+        RAISE EXCEPTION 'podlab_runtime must not access schema_migrations';
+    END IF;
+
+    IF NOT has_table_privilege('podlab_runtime', 'public.users', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.users', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.refresh_tokens', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.refresh_tokens', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.refresh_tokens', 'UPDATE')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallets', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallets', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallets', 'UPDATE')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_ledger_entries', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_ledger_entries', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_reservations', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_reservations', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.wallet_reservations', 'UPDATE')
+       OR NOT has_table_privilege('podlab_runtime', 'public.payments', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.payments', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.payments', 'UPDATE')
+       OR NOT has_table_privilege('podlab_runtime', 'public.payment_events', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.payment_events', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.containers', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.containers', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.containers', 'UPDATE')
+       OR NOT has_table_privilege('podlab_runtime', 'public.container_jobs', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.container_jobs', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.container_jobs', 'UPDATE')
+       OR NOT has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'INSERT') THEN
+        RAISE EXCEPTION 'podlab_runtime is missing a required application privilege';
+    END IF;
+
+    IF has_table_privilege('podlab_runtime', 'public.users', 'UPDATE')
+       OR has_table_privilege('podlab_runtime', 'public.payment_events', 'UPDATE')
+       OR has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'UPDATE')
+       OR has_table_privilege('podlab_runtime', 'public.wallet_ledger_entries', 'UPDATE') THEN
+        RAISE EXCEPTION 'podlab_runtime has an unexpected UPDATE privilege';
+    END IF;
+
+    FOREACH table_name IN ARRAY table_names LOOP
+        IF has_table_privilege('podlab_runtime', format('public.%I', table_name), 'DELETE')
+           OR has_table_privilege('podlab_runtime', format('public.%I', table_name), 'TRUNCATE')
+           OR has_table_privilege('podlab_runtime', format('public.%I', table_name), 'REFERENCES')
+           OR has_table_privilege('podlab_runtime', format('public.%I', table_name), 'TRIGGER') THEN
+            RAISE EXCEPTION 'podlab_runtime has an unexpected privilege on %', table_name;
+        END IF;
+    END LOOP;
+END $$;
+
+SELECT 'Neon runtime role privilege checks passed' AS result;

@@ -21,8 +21,8 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 	r.Use(gin.Recovery())
 	r.Use(middleware.CORSMiddleware(cfg.AllowedOrigins))
 
-	// Forwarded client IP is trusted only through the explicit Northflank
-	// ingress header option; all ordinary forwarded headers remain untrusted.
+	// Forwarded client IP is trusted only through the explicit Render ingress
+	// option; all forwarded headers remain untrusted in other environments.
 	r.SetTrustedProxies(nil)
 
 	health := handler.NewHealthHandler(service.NewHealth(repository.NewHealth(db)))
@@ -88,8 +88,8 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 	authLimiter := auth.NewRateLimiter(5, time.Minute)
 
 	authGroup := r.Group("/api/v1/auth")
-	authGroup.POST("/register", auth.RateLimitMiddleware(authLimiter, cfg.TrustNorthflankIngress), authHandler.Register)
-	authGroup.POST("/login", auth.RateLimitMiddleware(authLimiter, cfg.TrustNorthflankIngress), authHandler.Login)
+	authGroup.POST("/register", auth.RateLimitMiddleware(authLimiter, cfg.TrustRenderIngress), authHandler.Register)
+	authGroup.POST("/login", auth.RateLimitMiddleware(authLimiter, cfg.TrustRenderIngress), authHandler.Login)
 	authGroup.POST("/refresh", authHandler.Refresh)
 	authGroup.POST("/logout", authHandler.Logout)
 	authGroup.GET("/me", middleware.AuthMiddleware(cfg.Auth), authHandler.Me)

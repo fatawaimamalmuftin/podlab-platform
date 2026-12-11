@@ -330,15 +330,15 @@ func TestLoad_RejectsWildcardAllowedOrigin(t *testing.T) {
 	}
 }
 
-func TestLoad_ConfiguresNorthflankIngressTrustOnlyWhenExplicit(t *testing.T) {
+func TestLoad_ConfiguresRenderIngressTrustOnlyWhenExplicit(t *testing.T) {
 	t.Setenv("PODLAB_DB_PASSWORD", "test-password")
 	t.Setenv("PODLAB_JWT_SECRET", testJWTSecret)
-	t.Setenv("PODLAB_TRUST_NORTHFLANK_INGRESS", "true")
+	t.Setenv("PODLAB_TRUST_RENDER_INGRESS", "true")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load() failed: %v", err)
 	}
-	if !cfg.TrustNorthflankIngress {
-		t.Fatal("TrustNorthflankIngress = false, want true")
+	if !cfg.TrustRenderIngress {
+		t.Fatal("TrustRenderIngress = false, want true")
 	}
 }

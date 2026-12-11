@@ -11,12 +11,12 @@ import (
 )
 
 type Config struct {
-	API                    APIConfig
-	Database               DatabaseConfig
-	Auth                   AuthConfig
-	Payment                PaymentConfig
-	AllowedOrigins         []string
-	TrustNorthflankIngress bool
+	API                APIConfig
+	Database           DatabaseConfig
+	Auth               AuthConfig
+	Payment            PaymentConfig
+	AllowedOrigins     []string
+	TrustRenderIngress bool
 }
 
 type APIConfig struct {
@@ -125,9 +125,9 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("PODLAB_ALLOWED_ORIGINS: %w", err)
 	}
-	trustNorthflankIngress, err := strconv.ParseBool(env("PODLAB_TRUST_NORTHFLANK_INGRESS", "false"))
+	trustRenderIngress, err := strconv.ParseBool(env("PODLAB_TRUST_RENDER_INGRESS", "false"))
 	if err != nil {
-		return nil, fmt.Errorf("PODLAB_TRUST_NORTHFLANK_INGRESS must be true or false")
+		return nil, fmt.Errorf("PODLAB_TRUST_RENDER_INGRESS must be true or false")
 	}
 
 	return &Config{
@@ -156,8 +156,8 @@ func Load() (*Config, error) {
 			Provider:                    paymentProvider,
 			EnableMockPaymentCompletion: enableMockPaymentCompletion,
 		},
-		AllowedOrigins:         allowedOrigins,
-		TrustNorthflankIngress: trustNorthflankIngress,
+		AllowedOrigins:     allowedOrigins,
+		TrustRenderIngress: trustRenderIngress,
 	}, nil
 }
 

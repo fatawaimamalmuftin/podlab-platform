@@ -177,7 +177,7 @@ function ContainerPage({ user, accessToken, isLoggingOut, onBack, onLogout }: Co
 
       idempotencyKeys.current.delete(scope)
       setSelectedContainerId(result.container.id)
-      setFeedback('Job pembuatan berhasil masuk antrean. Jalankan worker lokal untuk memprosesnya.')
+      setFeedback('Job pembuatan berhasil masuk antrean. Worker akan memprosesnya pada siklus berikutnya.')
       setFeedbackType('success')
       setReloadCount((count) => count + 1)
       setReloadJobs((count) => count + 1)
@@ -209,7 +209,7 @@ function ContainerPage({ user, accessToken, isLoggingOut, onBack, onLogout }: Co
       }
 
       idempotencyKeys.current.delete(scope)
-      setFeedback(`Job ${action} berhasil masuk antrean. Perbarui status setelah worker memprosesnya.`)
+      setFeedback(`Job ${action} berhasil masuk antrean. Worker akan memprosesnya pada siklus berikutnya.`)
       setFeedbackType('success')
       setReloadCount((count) => count + 1)
       setReloadJobs((count) => count + 1)
@@ -251,8 +251,8 @@ function ContainerPage({ user, accessToken, isLoggingOut, onBack, onLogout }: Co
       </header>
 
       <p className="runtime-notice">
-        FakeRuntime lokal saja. Tidak ada Docker, image pull, shell, port publik, atau eksekusi kode pengguna.
-        Job diproses oleh worker terpisah (`make run-worker`).
+        FakeRuntime demo saja. Tidak ada Docker, image pull, shell, port publik, atau eksekusi kode pengguna.
+        Worker demo berjalan terpisah. Pada preview gratis, antrean diproses berkala dan tidak realtime.
       </p>
 
       {feedback && (

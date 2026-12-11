@@ -157,7 +157,7 @@ func TestRateLimiterBoundsClientBucketsAndFailsClosed(t *testing.T) {
 	}
 }
 
-func TestRateLimitMiddlewareUsesNorthflankClientIPWhenEnabled(t *testing.T) {
+func TestRateLimitMiddlewareUsesRenderClientIPWhenEnabled(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	limiter := NewRateLimiter(1, time.Minute)
 	router := gin.New()
@@ -168,7 +168,7 @@ func TestRateLimitMiddlewareUsesNorthflankClientIPWhenEnabled(t *testing.T) {
 	request := func(clientIP string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/login", nil)
 		req.RemoteAddr = "192.0.2.10:12345"
-		req.Header.Set("X-Envoy-External-Address", clientIP)
+		req.Header.Set("X-Forwarded-For", "198.51.100.99, "+clientIP)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
 		return w
@@ -185,7 +185,7 @@ func TestRateLimitMiddlewareUsesNorthflankClientIPWhenEnabled(t *testing.T) {
 	}
 }
 
-func TestRateLimitMiddlewareIgnoresNorthflankHeaderWhenDisabled(t *testing.T) {
+func TestRateLimitMiddlewareIgnoresForwardedHeaderWhenDisabled(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	limiter := NewRateLimiter(1, time.Minute)
 	router := gin.New()
@@ -196,7 +196,7 @@ func TestRateLimitMiddlewareIgnoresNorthflankHeaderWhenDisabled(t *testing.T) {
 	request := func(headerIP string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/login", nil)
 		req.RemoteAddr = "192.0.2.10:12345"
-		req.Header.Set("X-Envoy-External-Address", headerIP)
+		req.Header.Set("X-Forwarded-For", headerIP)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
 		return w
@@ -206,5 +206,44 @@ func TestRateLimitMiddlewareIgnoresNorthflankHeaderWhenDisabled(t *testing.T) {
 	}
 	if got := request("203.0.113.11").Code; got != http.StatusTooManyRequests {
 		t.Fatalf("spoofed header changed rate-limit identity, status=%d want 429", got)
+	}
+}
+
+func TestRateLimitMiddlewareFallsBackWhenRenderIPHeaderIsInvalid(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	limiter := NewRateLimiter(1, time.Minute)
+	router := gin.New()
+	router.SetTrustedProxies(nil)
+	router.Use(RateLimitMiddleware(limiter, true))
+	router.GET("/login", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	request := func(headerIP string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/login", nil)
+		req.RemoteAddr = "192.0.2.10:12345"
+		req.Header.Set("X-Forwarded-For", headerIP)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	if got := request("not-an-ip").Code; got != http.StatusOK {
+		t.Fatalf("first request status=%d, want 200", got)
+	}
+	if got := request("still-not-an-ip").Code; got != http.StatusTooManyRequests {
+		t.Fatalf("invalid header should fall back to socket IP; status=%d want 429", got)
+	}
+}
+
+func TestRenderClientIPUsesFinalAddress(t *testing.T) {
+	if got := renderClientIP("198.51.100.1, 203.0.113.20"); got != "203.0.113.20" {
+		t.Fatalf("renderClientIP() = %q, want 203.0.113.20", got)
+	}
+	if got := renderClientIP("not-an-ip, 203.0.113.21"); got != "203.0.113.21" {
+		t.Fatalf("renderClientIP() with malformed prefix = %q, want 203.0.113.21", got)
+	}
+	if got := renderClientIP("203.0.113.21, not-an-ip"); got != "" {
+		t.Fatalf("renderClientIP() with malformed final address = %q, want empty", got)
+	}
+	if got := renderClientIP("not-an-ip"); got != "" {
+		t.Fatalf("renderClientIP() with invalid chain = %q, want empty", got)
 	}
 }

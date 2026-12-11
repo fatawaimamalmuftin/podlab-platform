@@ -88,7 +88,7 @@ describe('PodLab container page', () => {
     renderContainerPage()
 
     expect(await screen.findByRole('heading', { name: 'Container kamu' })).toBeTruthy()
-    expect(screen.getByText(/FakeRuntime lokal saja/)).toBeTruthy()
+    expect(screen.getByText(/FakeRuntime demo saja/)).toBeTruthy()
     expect(screen.getAllByText('python-basic').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Remove \(logis\)/ })).toBeTruthy()
