@@ -361,8 +361,8 @@ paths:
         replays the same intent; using the key with a different payload conflicts.
         Each transfer is limited to Rp5,000,000; the daily outgoing cap of
         Rp20,000,000 is enforced at confirmation using the Asia/Jakarta day.
-        Both routes share a Redis-backed fixed-window limit of 10 requests
-        per minute per client IP across API instances. If Redis is unavailable,
+        Both routes share a PostgreSQL-backed fixed-window limit of 10 requests
+        per minute per client IP across API instances. If PostgreSQL is unavailable,
         transfer requests fail closed with HTTP 503.
       operationId: prepareWalletTransfer
       tags: [wallet]
@@ -438,13 +438,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
-          description: Transfer request rate limit exceeded (10 per minute, shared through Redis)
+          description: Transfer request rate limit exceeded (10 per minute, shared through PostgreSQL)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "503":
-          description: Redis rate-limit service unavailable; request was rejected
+          description: PostgreSQL rate-limit service unavailable; request was rejected
           content:
             application/json:
               schema:
@@ -528,13 +528,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
-          description: Transfer request rate limit exceeded (10 per minute, shared through Redis)
+          description: Transfer request rate limit exceeded (10 per minute, shared through PostgreSQL)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "503":
-          description: Redis rate-limit service unavailable; request was rejected
+          description: PostgreSQL rate-limit service unavailable; request was rejected
           content:
             application/json:
               schema:

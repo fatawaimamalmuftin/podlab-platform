@@ -40,4 +40,5 @@ END $$;
 \ir ../../backend/migrations/0007_wallet_transfers.sql
 \ir ../../backend/migrations/0008_wallet_transfer_intents.sql
 \ir ../../backend/migrations/0009_wallet_transfer_intent_cleanup.sql
+\ir ../../backend/migrations/0010_postgres_rate_limits.sql
 COMMIT;

@@ -61,12 +61,20 @@ func main() {
 		if !time.Now().Before(nextIntentCleanup) {
 			cleanupCtx, cleanupCancel := context.WithTimeout(ctx, 10*time.Second)
 			deleted, cleanupErr := transferMaintenance.CleanupExpiredIntents(cleanupCtx, service.TransferIntentCleanupBatchSize)
-			cleanupCancel()
 			if cleanupErr != nil {
 				log.Print("expired transfer intent cleanup failed; retrying later")
 			} else if deleted > 0 {
 				log.Printf("expired transfer intent cleanup removed %d old drafts", deleted)
 			}
+
+			var deletedRateLimitBuckets int64
+			rateLimitCleanupErr := db.QueryRow(cleanupCtx, "SELECT public.cleanup_expired_rate_limit_buckets(500)").Scan(&deletedRateLimitBuckets)
+			if rateLimitCleanupErr != nil {
+				log.Print("rate-limit bucket cleanup failed; retrying on the next worker run")
+			} else if deletedRateLimitBuckets > 0 {
+				log.Printf("expired rate-limit cleanup removed %d buckets", deletedRateLimitBuckets)
+			}
+			cleanupCancel()
 			nextIntentCleanup = time.Now().Add(nextIntentCleanupDelay(deleted, cleanupErr))
 		}
 

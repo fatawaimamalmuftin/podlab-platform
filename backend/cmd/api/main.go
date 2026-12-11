@@ -14,8 +14,6 @@ import (
 	"podlab/internal/handler"
 	"podlab/internal/platform/postgres"
 	"podlab/internal/router"
-
-	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -30,25 +28,32 @@ func main() {
 	}
 	defer db.Close()
 
-	redisOptions, err := redis.ParseURL(cfg.Redis.URL)
-	if err != nil {
-		log.Fatal("Redis configuration is invalid")
+	rateLimitCtx, rateLimitCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if _, err := db.Exec(rateLimitCtx, "SELECT 1 FROM public.rate_limit_buckets LIMIT 0"); err != nil {
+		rateLimitCancel()
+		log.Fatal("PostgreSQL rate-limit migration is missing or unavailable")
 	}
-	redisOptions.DialTimeout = 3 * time.Second
-	redisOptions.ReadTimeout = 2 * time.Second
-	redisOptions.WriteTimeout = 2 * time.Second
-	redisOptions.PoolSize = cfg.Database.MaxOpenConns
-	redisClient := redis.NewClient(redisOptions)
-	defer redisClient.Close()
+	rateLimitCancel()
 
-	redisCtx, redisCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	if err := redisClient.Ping(redisCtx).Err(); err != nil {
-		redisCancel()
-		log.Fatal("Redis is unavailable; wallet transfer rate limiting requires Redis")
-	}
-	redisCancel()
+	// Expired fixed-window counters are cleaned in small batches.
+	go func() {
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				var deleted int64
+				err := db.QueryRow(ctx, "SELECT public.cleanup_expired_rate_limit_buckets(500)").Scan(&deleted)
+				cancel()
+				if err != nil {
+					log.Print("rate-limit cleanup failed")
+				}
+			}
+		}
+	}()
 
-	appHandler := http.Handler(router.New(db, cfg, redisClient))
+	appHandler := http.Handler(router.New(db, cfg))
 	if staticDir := os.Getenv("PODLAB_STATIC_DIR"); staticDir != "" {
 		appHandler = handler.ServeStaticFrontend(staticDir, appHandler)
 	}

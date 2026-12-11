@@ -45,27 +45,26 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 - [x] Password hashes use Argon2id with 19 MiB memory, two iterations, one lane, random salt.
 - [x] Access JWT uses HS256 with issuer, audience, expiry, subject, and JTI validation.
 - [x] Refresh tokens are stored as SHA-256 hashes and rotate on use.
-- [x] Register/login/refresh/logout use Redis-backed shared IP limits (5/minute); transfers use a separate 10/minute limit.
+- [x] Register/login/refresh/logout use PostgreSQL-backed shared IP limits (5/minute); transfers use a separate 10/minute limit.
 - [x] Forwarded client IP headers are trusted only behind explicitly enabled provider ingress.
 - [ ] Before public exposure, design per-account and per-device abuse controls plus centralized monitoring/alerting.
 - [ ] Review account enumeration through recipient-not-found responses.
 - [ ] Consider step-up verification (PIN/OTP or equivalent) and risk checks before any real-money transfer feature.
 
-## 4. Hosted Redis and secrets
+## 4. Shared rate-limit storage and secrets
 
-- [ ] Provision a managed Redis service with TLS and authentication, then restrict its network access to the API service. Read-only Vercel audit on 2026-12-11 found PODLAB_REDIS_URL absent from both Preview and Production; because PODLAB_API_HOST is 0.0.0.0, the current loopback Redis default fails config validation and the API cannot start until a remote authenticated rediss:// URL is configured.
-- [ ] Store PODLAB_REDIS_URL as a protected Vercel secret for every environment that will run this API; never commit it. Confirmed missing from Vercel Preview and Production on 2026-12-11.
-- [ ] Verify the API fails closed with HTTP 503 when Redis is unavailable.
+- [ ] Apply pending migrations 0007–0010 to the intended Neon branch and verify the runtime role has only SELECT/INSERT/UPDATE on rate_limit_buckets plus EXECUTE on its bounded cleanup function.
+- [ ] Verify the API fails closed with HTTP 503 when PostgreSQL rate-limit storage is unavailable.
 - [ ] Generate a new, unique hosted PODLAB_JWT_SECRET of at least 32 bytes; do not reuse local secrets.
 - [ ] Store the restricted Neon runtime password and hosted JWT secret in the required hosting secret stores only.
 - [ ] Verify local .env files and private secret files remain ignored and permission-restricted.
-- [ ] Define rotation and recovery steps for JWT, database, and Redis credentials.
+- [ ] Define rotation and recovery steps for JWT and database credentials.
 
 ## 5. Neon database
 
 - [ ] Take and verify a recoverable Neon backup/restore point before applying migrations.
 - [ ] Confirm the hosted database is the intended podlab database in Singapore.
-- [ ] Apply migrations 0001–0009 using the documented migration identity, never with podlab_runtime.
+- [ ] Apply migrations 0001–0010 using the documented migration identity, never with podlab_runtime.
 - [ ] Verify runtime role is NOINHERIT, non-superuser, non-owner, has connection limit 10, and no database/schema CREATE privileges.
 - [ ] Run scripts/postgres/verify_neon_runtime_role.psql against the actual Neon database and inspect the result.
 - [ ] Confirm runtime cannot directly DELETE, TRUNCATE, modify the wallet ledger, or update immutable transfer intent fields.
@@ -80,7 +79,7 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 - [ ] Set PODLAB_TRUST_VERCEL_INGRESS=true in Vercel Preview and Production only for the API hosted behind Vercel. It was absent/false in both environments during the 2026-12-11 audit.
 - [ ] Keep PODLAB_TRUST_RENDER_INGRESS=false unless the API is actually behind Render ingress.
 - [ ] Keep payment provider mock and mock completion disabled.
-- [x] Confirmed GitHub Actions repository secret names exist for the Neon DB login and JWT secret (values not inspected); no GitHub Environments are configured. The API Redis URL is not a worker secret and must be configured in Vercel.
+- [x] Confirmed GitHub Actions repository secret names exist for the Neon DB login and JWT secret (values not inspected); no GitHub Environments are configured. The API uses the existing Neon PostgreSQL database for rate limiting.
 - [ ] Review workflow permissions, concurrency, timeout, and maximum 10 jobs per worker run.
 - [ ] Confirm scheduled Actions delay is acceptable; the schedule is not real-time processing.
 - [ ] Run the worker only after reviewing queued jobs and confirming the FakeRuntime boundary. Read-only run-history review on 2026-12-11 found two earlier manual dispatches (one succeeded through the processing step and one failed backend tests); no worker was triggered during this review.
@@ -96,7 +95,7 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 
 Deployment remains blocked until all unchecked items that apply to the intended hosting environment are either completed or explicitly documented as accepted risks. Minimum blockers for the current hosted API are:
 
-1. An external authenticated TLS Redis endpoint configured as a secret.
+1. Migration 0010 applied to the intended database and runtime privileges verified.
 2. Actual Neon migration and runtime-role verification.
 3. Vercel environment variables and exact origin/ingress validation.
 4. Browser verification of CSP, cookies, and security headers on the assigned domain.

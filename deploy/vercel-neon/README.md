@@ -1,6 +1,6 @@
 # Free hosting guide — PodLab portfolio preview
 
-PodLab's hosted portfolio preview uses one Vercel project for the React frontend and Go/Gin API, Neon Free for PostgreSQL in Singapore, and GitHub Actions for the short FakeRuntime worker runs. The current local API code now also requires an external authenticated TLS Redis service for shared wallet-transfer rate limiting.
+PodLab's hosted portfolio preview uses one Vercel project for the React frontend and Go/Gin API, Neon Free for PostgreSQL in Singapore, and GitHub Actions for the short FakeRuntime worker runs. The API uses the existing Neon PostgreSQL database for shared authentication and wallet-transfer rate limiting; no additional cache service is required.
 
 This is a personal, non-commercial proof of concept. Payments and AI are deterministic mocks. FakeRuntime does not create real containers, execute user code, or provide container isolation. Do not process real money, store real customer data, or run untrusted workloads.
 
@@ -11,7 +11,6 @@ Do not add a payment method or upgrade a service as part of this guide. Vercel d
 - Vercel Hobby + Services (Beta): React/Vite frontend and Go/Gin API in one project and on one HTTPS origin.
 - Neon Free: PostgreSQL 16, database `podlab`, region Singapore (`aws-ap-southeast-1`).
 - GitHub Actions: scheduled, bounded runs of the Go FakeRuntime worker.
-- Redis: the updated API requires a shared Redis-compatible endpoint using TLS and authentication. The existing hosted project does not provision this service yet; do not deploy the updated API build until this requirement has been met.
 
 The root `vercel.json` declares two services. Vercel builds them independently and routes `/api/*`, `/healthz`, and `/readyz` to Go; all other paths go to the React service. The backend service root is `backend/`, where `go.mod` and `cmd/api/main.go` already exist. The Go server reads Vercel's `PORT` environment variable when `PODLAB_API_PORT` is unset.
 
@@ -34,7 +33,7 @@ The root `vercel.json` declares two services. Vercel builds them independently a
 
 ## 2. Configure Vercel environment variables
 
-Add these variables to the Vercel project for the **Production** environment. Keep secret values marked as sensitive/encrypted in the dashboard. Use the Neon **pooled** endpoint hostname only, not a full connection URL. The Redis service is separate from Neon and must provide a TLS endpoint and authentication.
+Add these variables to the Vercel project for the **Production** environment. Keep secret values marked as sensitive/encrypted in the dashboard. Use the Neon **pooled** endpoint hostname only, not a full connection URL.
 
 | Variable | Value |
 |---|---|
@@ -50,7 +49,6 @@ Add these variables to the Vercel project for the **Production** environment. Ke
 | `PODLAB_DB_NAME` | `podlab` |
 | `PODLAB_DB_SSLMODE` | `verify-full` |
 | `PODLAB_DB_MAX_OPEN_CONNS` | `5` |
-| `PODLAB_REDIS_URL` | Authenticated TLS URL for a separately provisioned Redis service, for example `rediss://default:<URL-ENCODED-PASSWORD>@<REDIS-HOST>:6379/0` (secret) |
 | `PODLAB_JWT_ISSUER` | `podlab` |
 | `PODLAB_JWT_AUDIENCE` | `podlab-api` |
 | `PODLAB_JWT_SECRET` | A newly generated secret of at least 32 bytes (secret) |
@@ -68,8 +66,8 @@ Important configuration details:
 - Keep `PODLAB_TRUST_RENDER_INGRESS` unset or false. It is only for the previous Render-specific ingress behavior.
 - Set `PODLAB_TRUST_VERCEL_INGRESS=true` only when the API is reached through Vercel ingress. Vercel documents in its [request-header reference](https://vercel.com/docs/headers/request-headers#x-forwarded-for) that it overwrites `X-Forwarded-For` with the public client IP to prevent IP spoofing; the application accepts only a single valid IP, not a comma-separated proxy chain. Disable this option when the API is exposed through another proxy or directly.
 - Never use the Neon project-owner password in Vercel or GitHub Actions. The app and worker must use the restricted `podlab_runtime` role only.
-- The updated API refuses to start with a loopback Redis default when bound to `0.0.0.0`. Use a remote `rediss://` endpoint with authentication and keep the URL marked as a secret.
-- The API fails closed when Redis is unavailable. Wallet-transfer prepare/confirm requests return HTTP 503 instead of bypassing their shared limit.
+- Apply migration `0010_postgres_rate_limits.sql` before deploying the updated API. It creates the shared PostgreSQL counters and restricted cleanup function. The API refuses to start if this migration is missing.
+- The API fails closed when PostgreSQL rate-limit storage is unavailable. Authentication and wallet-transfer requests return HTTP 503 instead of bypassing their shared limits.
 
 If the final `.vercel.app` domain is not available before the first deployment, add the exact origin as soon as Vercel assigns it, then redeploy Production.
 
@@ -79,7 +77,7 @@ In Vercel project settings, open the Functions/Compute region setting and select
 
 ## 4. Deploy and verify
 
-Only after the separate authenticated TLS Redis service is provisioned and `PODLAB_REDIS_URL` is configured, deploy the project. The current hosted project has not been updated or provisioned with Redis; keep its existing deployment unchanged until that prerequisite is available. Vercel should build the frontend service from `frontend/` and the Go service from `backend/`.
+Before deploying the updated API, apply all pending migrations to the intended Neon branch using the migration owner. The 2026-12-11 audit found Neon main at migrations 0001–0006, so migrations 0007–0010 are still required there. For an existing database with `podlab_owner` and `podlab_migrator` already configured, connect as `podlab_migrator` and run `scripts/postgres/migrate_all_as_owner.psql`, which reapplies the idempotent migration set and checks the database/role before running. Then verify `podlab_runtime` privileges with `scripts/postgres/verify_neon_runtime_role.psql`. Do not apply migrations to Production without explicit approval. Vercel should build the frontend service from `frontend/` and the Go service from `backend/`.
 
 Check these endpoints on the assigned project domain:
 
@@ -105,7 +103,7 @@ In GitHub, open repository **Settings → Secrets and variables → Actions → 
 - `PODLAB_DB_PASSWORD` — the same runtime-role password used by Vercel.
 - `PODLAB_JWT_SECRET` — the same JWT secret used by Vercel.
 
-The workflow is `.github/workflows/podlab-worker.yml`. It runs around every 30 minutes and can also be started manually from the Actions tab. Each run handles at most 10 jobs and exits. It skips successfully when secrets are not configured. The worker invokes the restricted expired-transfer-intent cleanup function at startup; it needs no Redis connection.
+The workflow is `.github/workflows/podlab-worker.yml`. It runs around every 30 minutes and can also be started manually from the Actions tab. Each run handles at most 10 jobs and exits. It skips successfully when secrets are not configured. The worker invokes the restricted expired-transfer-intent and rate-limit cleanup functions at startup; it needs no separate cache service.
 
 The worker uses the stateless FakeRuntime adapter. Job lifecycle state is persisted in PostgreSQL, but no container process or runtime is created. It does not connect to Docker, pull images, execute user code, or isolate user workloads.
 
@@ -115,7 +113,7 @@ The worker workflow checks out the repository, installs the Go toolchain, runs b
 
 - This is a portfolio preview only, not production hosting. Vercel Hobby is restricted to personal/non-commercial use.
 - Vercel Go runtime and Services are Beta. Vercel may change their behavior or quotas.
-- Authentication rate limiting uses a Redis-backed fixed window shared across API instances (5 requests per client IP per minute across register, login, refresh, and logout); wallet-transfer requests use a separate 10-per-minute IP limit. Both fail closed if Redis is unavailable. Refresh/logout additionally require an exact configured `Origin`. Per-account/device controls and centralized abuse monitoring are not implemented.
+- Authentication rate limiting uses a PostgreSQL-backed fixed window shared across API instances (5 requests per client IP per minute across register, login, refresh, and logout); wallet-transfer requests use a separate 10-per-minute IP limit. Both fail closed if PostgreSQL is unavailable. Refresh/logout additionally require an exact configured `Origin`. Per-account/device controls and centralized abuse monitoring are not implemented.
 - Vercel and Neon have monthly resource limits. Monitor both dashboards. On Hobby, exceeding included usage pauses resources instead of automatically billing overages; do not upgrade or attach a payment card.
 - Neon Free has finite compute, storage, and egress allowances. If compute or transfer allowance is exhausted, the database compute may be suspended until the monthly reset. Keep synthetic demo data small.
 - GitHub scheduled jobs are not guaranteed to run exactly on time. The worker schedule is not suitable for real-time jobs.

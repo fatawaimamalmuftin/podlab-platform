@@ -47,7 +47,7 @@ run-worker:
 	./scripts/local/run-worker-runtime-role.sh
 
 db-up:
-	$(COMPOSE) up -d postgres redis
+	$(COMPOSE) up -d postgres
 
 db-down:
 	$(COMPOSE) down

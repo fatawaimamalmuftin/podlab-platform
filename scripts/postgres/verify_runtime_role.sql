@@ -28,7 +28,7 @@ DECLARE
     table_names text[] := ARRAY[
         'users', 'refresh_tokens', 'wallets', 'wallet_ledger_entries',
         'wallet_reservations', 'payments', 'payment_events', 'containers',
-        'container_jobs', 'ai_usage_records', 'wallet_transfers', 'wallet_transfer_intents'
+        'container_jobs', 'ai_usage_records', 'wallet_transfers', 'wallet_transfer_intents', 'rate_limit_buckets'
     ];
     owned_table_count integer;
 BEGIN
@@ -109,8 +109,8 @@ BEGIN
       AND c.relkind IN ('r', 'p')
       AND c.relowner = (SELECT oid FROM pg_roles WHERE rolname = 'podlab_owner');
 
-    IF owned_table_count <> 13 THEN
-        RAISE EXCEPTION 'podlab_owner owns % application tables; expected 13', owned_table_count;
+    IF owned_table_count <> 14 THEN
+        RAISE EXCEPTION 'podlab_owner owns % application tables; expected 14', owned_table_count;
     END IF;
 
     IF NOT has_database_privilege('podlab_runtime', 'podlab', 'CONNECT')
@@ -174,6 +174,14 @@ BEGIN
        OR has_table_privilege('podlab_runtime', 'public.payment_events', 'UPDATE')
        OR has_table_privilege('podlab_runtime', 'public.ai_usage_records', 'UPDATE') THEN
         RAISE EXCEPTION 'podlab_runtime has UPDATE on an append-only/read-only table';
+    END IF;
+
+    IF NOT has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'SELECT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'INSERT')
+       OR NOT has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'UPDATE')
+       OR has_table_privilege('podlab_runtime', 'public.rate_limit_buckets', 'DELETE')
+       OR NOT has_function_privilege('podlab_runtime', 'public.cleanup_expired_rate_limit_buckets(integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'podlab_runtime rate-limit privileges are not correct';
     END IF;
 
     IF NOT has_function_privilege('podlab_runtime', 'public.cleanup_expired_wallet_transfer_intents(integer)', 'EXECUTE') THEN

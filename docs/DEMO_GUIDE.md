@@ -15,7 +15,7 @@ This guide is for a zero-cost, local-only demonstration. Use synthetic account d
 
 Follow the complete first-time database and secret setup in the root README. For an already initialized development environment:
 
-- Start PostgreSQL and Redis if they are not already running: `make db-up`.
+- Start PostgreSQL if it is not already running: `make db-up`.
 - Start the API: `make run`.
 - Start the frontend in another terminal: `cd frontend && npm run dev`.
 - Open `http://127.0.0.1:5173`.
@@ -52,7 +52,7 @@ Open **AI Marketplace**, choose `podlab-text-basic`, enter a short prompt, and s
 - API contract: [OpenAPI specification](../backend/api/openapi.yaml).
 - Architecture and security: [Wallet](WALLET_DESIGN.md), [Payment](PAYMENT_DESIGN.md), [Container](CONTAINER_DESIGN.md), [AI Marketplace](AI_DESIGN.md), and [Pre-deployment Security Checklist](PRE_DEPLOYMENT_SECURITY_CHECKLIST.md).
 - Current provider integrations are intentionally mocks. No paid account, API key, real payment, external AI request, or Docker workload is needed for this demo.
-- The hosted preview API is not ready until its authenticated TLS Redis configuration and the other release-gate items in the security checklist are addressed. This guide describes the local demo, not a production deployment.
+- The hosted preview API requires migration 0010_postgres_rate_limits.sql and the remaining release-gate items in the security checklist. This guide describes the local demo, not a production deployment.
 
 ## Verification commands
 

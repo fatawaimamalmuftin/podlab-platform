@@ -19,30 +19,6 @@ services:
     networks:
       - podlab-internal
 
-  redis:
-    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
-    container_name: podlab-redis
-    command:
-      - redis-server
-      - --appendonly
-      - "yes"
-      - --requirepass
-      - ${PODLAB_REDIS_PASSWORD:?Run scripts/local/setup-redis-secret.sh first}
-    ports:
-      - "127.0.0.1:8000:6379"
-    environment:
-      REDISCLI_AUTH: ${PODLAB_REDIS_PASSWORD:?Run scripts/local/setup-redis-secret.sh first}
-    volumes:
-      - podlab_redis_data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
-    networks:
-      - podlab-internal
-
 networks:
   podlab-internal:
     driver: bridge
@@ -50,5 +26,3 @@ networks:
 volumes:
   podlab_postgres_data:
     name: podlab_postgres_data
-  podlab_redis_data:
-    name: podlab_redis_data

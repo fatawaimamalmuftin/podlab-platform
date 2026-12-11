@@ -13,7 +13,6 @@ import (
 type Config struct {
 	API                APIConfig
 	Database           DatabaseConfig
-	Redis              RedisConfig
 	Auth               AuthConfig
 	Payment            PaymentConfig
 	AllowedOrigins     []string
@@ -43,10 +42,6 @@ type DatabaseConfig struct {
 	Name         string
 	SSLMode      string
 	MaxOpenConns int
-}
-
-type RedisConfig struct {
-	URL string
 }
 
 type PaymentConfig struct {
@@ -92,23 +87,6 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("PODLAB_DB_MAX_OPEN_CONNS must be a positive integer, got %q", v)
 		}
 		dbMaxOpenConns = n
-	}
-
-	redisURL, err := ReadSecret("PODLAB_REDIS_URL", "PODLAB_REDIS_URL_FILE")
-	if err != nil {
-		return nil, err
-	}
-	if redisURL == "" {
-		redisURL = "redis://127.0.0.1:8000/0"
-	}
-	if err := validateRedisURL(redisURL); err != nil {
-		return nil, fmt.Errorf("PODLAB_REDIS_URL: %w", err)
-	}
-	if !isLoopback(apiHost) {
-		parsedRedisURL, _ := url.Parse(redisURL)
-		if isLoopback(parsedRedisURL.Hostname()) {
-			return nil, fmt.Errorf("PODLAB_REDIS_URL must use a remote authenticated TLS endpoint when the API is not loopback-bound")
-		}
 	}
 
 	jwtSecret, err := ReadSecret("PODLAB_JWT_SECRET", "PODLAB_JWT_SECRET_FILE")
@@ -170,9 +148,6 @@ func Load() (*Config, error) {
 			Name:         dbName,
 			SSLMode:      dbSSLMode,
 			MaxOpenConns: dbMaxOpenConns,
-		},
-		Redis: RedisConfig{
-			URL: redisURL,
 		},
 		Auth: AuthConfig{
 			JWTSecret:       jwtSecret,
@@ -293,32 +268,6 @@ func parseAllowedOrigins(value string) ([]string, error) {
 		return nil, fmt.Errorf("at least one exact origin is required")
 	}
 	return origins, nil
-}
-
-func validateRedisURL(value string) error {
-	parsed, err := url.Parse(value)
-	if err != nil || parsed.Hostname() == "" {
-		return fmt.Errorf("must be a valid Redis URL")
-	}
-	if parsed.Scheme != "redis" && parsed.Scheme != "rediss" {
-		return fmt.Errorf("scheme must be redis or rediss")
-	}
-	if parsed.Fragment != "" {
-		return fmt.Errorf("URL fragments are not supported")
-	}
-	if !isLoopback(parsed.Hostname()) {
-		if parsed.Scheme != "rediss" {
-			return fmt.Errorf("TLS (rediss://) is required for non-loopback Redis hosts")
-		}
-		if parsed.User == nil {
-			return fmt.Errorf("authentication is required for non-loopback Redis hosts")
-		}
-		password, hasPassword := parsed.User.Password()
-		if !hasPassword || password == "" {
-			return fmt.Errorf("a password is required for non-loopback Redis hosts")
-		}
-	}
-	return nil
 }
 
 func isAllowedAPIHost(s string) bool {
