@@ -13,7 +13,7 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 - [x] Checkout no longer persists the GitHub token in the local Git configuration.
 - [x] Worker workflow has read-only contents permission and a ten-minute job timeout.
 - [x] govulncheck is pinned to v1.10.0 in the worker workflow.
-- [x] Added local Dependabot weekly update configuration for GitHub Actions, Go modules, npm, and Docker; it is not active on GitHub until pushed.
+- [x] Added weekly Dependabot version-update configuration for GitHub Actions, Go modules, npm, and Docker on PR #1; it becomes active on the default branch after merge.
 - [x] go mod verify, govulncheck ./..., and npm audit --audit-level=moderate passed locally.
 - [ ] Review Dependabot PRs and rerun tests before merging updates.
 - [x] Pin all Dockerfile and Compose base images to verified multi-platform OCI index digests (inspected locally on 2026-12-11).
@@ -22,8 +22,8 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 - [x] Gitleaks v8.30.1 scanned the non-ignored source snapshot and all 55 local commits with 0 remaining findings after exact historical fingerprints for synthetic JWT test fixtures were allowlisted.
 - [x] Added a dedicated pull_request CI workflow with stable required-check names backend, frontend, and container-security. It runs Go tests/vet/build/govulncheck, frontend lint/tests/build/npm audit, Gitleaks source scanning, and Trivy API/worker image scanning; actionlint v1.7.12 and YAML validation pass locally. First GitHub Actions run 48759690604 passed all three jobs on 2026-12-11.
 - [x] Protected main with GitHub branch protection on 2026-12-11: PR required, strict backend/frontend/container-security checks required, admins included, force-push and branch deletion blocked; approval count remains 0 for this single-maintainer repository.
-- [ ] Enable Dependabot security alerts/updates in repository settings; the API currently reports them disabled.
-- [ ] Tighten GitHub Actions allowed-actions policy and enable repository-level SHA pinning; Actions are currently allowed from all sources and the SHA-pinning requirement is disabled.
+- [x] Enabled GitHub Dependabot vulnerability alerts and automated security-update PRs on 2026-12-11; zero open Dependabot alerts were returned in the initial post-enable check.
+- [x] Restricted GitHub Actions to GitHub-owned actions only, disallowed Marketplace-verified third-party actions, and required full-length commit SHA pinning on 2026-12-11. Manual CI run 48762909060 passed all three jobs under the new policy.
 
 ## 2. Browser policy and HTTP
 
@@ -53,8 +53,8 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 
 ## 4. Hosted Redis and secrets
 
-- [ ] Provision a managed Redis service with TLS and authentication, then restrict its network access to the API service.
-- [ ] Store PODLAB_REDIS_URL as a protected Vercel secret for every environment that will run this API; never commit it.
+- [ ] Provision a managed Redis service with TLS and authentication, then restrict its network access to the API service. Read-only Vercel audit on 2026-12-11 found PODLAB_REDIS_URL absent from both Preview and Production; because PODLAB_API_HOST is 0.0.0.0, the current loopback Redis default fails config validation and the API cannot start until a remote authenticated rediss:// URL is configured.
+- [ ] Store PODLAB_REDIS_URL as a protected Vercel secret for every environment that will run this API; never commit it. Confirmed missing from Vercel Preview and Production on 2026-12-11.
 - [ ] Verify the API fails closed with HTTP 503 when Redis is unavailable.
 - [ ] Generate a new, unique hosted PODLAB_JWT_SECRET of at least 32 bytes; do not reuse local secrets.
 - [ ] Store the restricted Neon runtime password and hosted JWT secret in the required hosting secret stores only.
@@ -76,13 +76,14 @@ This checklist is specific to the current PodLab portfolio preview. It is not a 
 ## 6. Vercel and GitHub Actions
 
 - [ ] Confirm Vercel project uses the intended Hobby personal/non-commercial plan and does not request a payment method or upgrade.
-- [ ] Confirm API bind 0.0.0.0, PODLAB_COOKIE_SECURE=true, exact PODLAB_ALLOWED_ORIGINS, and PODLAB_TRUST_VERCEL_INGRESS=true only behind Vercel.
+- [x] Read-only Vercel audit on 2026-12-11 confirmed API bind 0.0.0.0, PODLAB_COOKIE_SECURE=true, PODLAB_DB_SSLMODE=verify-full, one HTTPS non-wildcard allowed origin, payment provider mock, and mock payment completion disabled. Vercel CLI did not expose two protected secret values; values were not printed.
+- [ ] Set PODLAB_TRUST_VERCEL_INGRESS=true in Vercel Preview and Production only for the API hosted behind Vercel. It was absent/false in both environments during the 2026-12-11 audit.
 - [ ] Keep PODLAB_TRUST_RENDER_INGRESS=false unless the API is actually behind Render ingress.
 - [ ] Keep payment provider mock and mock completion disabled.
-- [ ] Configure GitHub Actions secrets for the restricted Neon runtime login and hosted JWT secret.
+- [x] Confirmed GitHub Actions repository secret names exist for the Neon DB login and JWT secret (values not inspected); no GitHub Environments are configured. The API Redis URL is not a worker secret and must be configured in Vercel.
 - [ ] Review workflow permissions, concurrency, timeout, and maximum 10 jobs per worker run.
 - [ ] Confirm scheduled Actions delay is acceptable; the schedule is not real-time processing.
-- [ ] Run the worker only after reviewing queued jobs and confirming the FakeRuntime boundary.
+- [ ] Run the worker only after reviewing queued jobs and confirming the FakeRuntime boundary. Read-only run-history review on 2026-12-11 found two earlier manual dispatches (one succeeded through the processing step and one failed backend tests); no worker was triggered during this review.
 
 ## 7. Product safety boundaries
 
@@ -101,4 +102,4 @@ Deployment remains blocked until all unchecked items that apply to the intended 
 4. Browser verification of CSP, cookies, and security headers on the assigned domain.
 5. A verified backup/restore path and synthetic-data smoke test.
 
-No public deployment, Neon migration, Git push, or commit is authorized by this checklist.
+This checklist does not authorize merging PR #1, public/production deployment, or Neon migration. Branch commits and pushes for PR #1 are limited to the dedicated security branch.
