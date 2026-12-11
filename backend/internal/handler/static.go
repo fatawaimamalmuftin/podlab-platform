@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"podlab/internal/middleware"
 )
 
 // ServeStaticFrontend serves a built single-page application while forwarding
@@ -18,6 +20,8 @@ func ServeStaticFrontend(staticDir string, next http.Handler) http.Handler {
 
 	files := http.FileServer(http.Dir(staticDir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", middleware.DefaultContentSecurityPolicy)
+
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 			next.ServeHTTP(w, r)
 			return

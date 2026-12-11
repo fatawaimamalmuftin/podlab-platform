@@ -24,5 +24,8 @@ SELECT current_user AS migration_role;
 \ir ../../backend/migrations/0004_payment.sql
 \ir ../../backend/migrations/0005_containers.sql
 \ir ../../backend/migrations/0006_ai_marketplace.sql
+\ir ../../backend/migrations/0007_wallet_transfers.sql
+\ir ../../backend/migrations/0008_wallet_transfer_intents.sql
+\ir ../../backend/migrations/0009_wallet_transfer_intent_cleanup.sql
 RESET ROLE;
 COMMIT;

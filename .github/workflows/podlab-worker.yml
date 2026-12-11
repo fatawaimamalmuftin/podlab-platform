@@ -15,7 +15,7 @@ concurrency:
 jobs:
   process-queue:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       PODLAB_API_HOST: 127.0.0.1
       PODLAB_API_PORT: "8080"
@@ -51,20 +51,23 @@ jobs:
           echo "configured=true" >> "$GITHUB_OUTPUT"
 
       - name: Check out repository
-        if: steps.readiness.outputs.configured == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        if: steps.readiness.outputs.configured == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
       - name: Test backend packages
-        if: steps.readiness.outputs.configured == 'true'
         working-directory: backend
         run: go test ./...
+
+      - name: Scan Go dependencies for known vulnerabilities
+        working-directory: backend
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       - name: Process up to ten queued jobs
         if: steps.readiness.outputs.configured == 'true'

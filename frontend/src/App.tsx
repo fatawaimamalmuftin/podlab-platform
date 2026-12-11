@@ -182,6 +182,7 @@ function App() {
           accessToken={accessToken}
           isLoggingOut={isSubmitting}
           onBack={() => setActivePage('dashboard')}
+          onTopUp={() => setActivePage('payments')}
           onLogout={handleLogout}
         />
       )

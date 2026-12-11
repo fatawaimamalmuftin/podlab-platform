@@ -13,16 +13,18 @@ import (
 	"podlab/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
 
-func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
+func New(db *postgres.Pool, cfg *config.Config, redisClient redis.UniversalClient) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
+	r.Use(middleware.SecurityHeadersMiddleware())
 	r.Use(middleware.CORSMiddleware(cfg.AllowedOrigins))
 
-	// Forwarded client IP is trusted only through the explicit Render ingress
-	// option; all forwarded headers remain untrusted in other environments.
+	// Forwarded client IP is trusted only through the explicit provider-specific
+	// ingress option; all forwarded headers remain untrusted by default.
 	r.SetTrustedProxies(nil)
 
 	health := handler.NewHealthHandler(service.NewHealth(repository.NewHealth(db)))
@@ -45,6 +47,11 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 	walletGroup.Use(middleware.AuthMiddleware(cfg.Auth))
 	walletGroup.GET("", walletHandler.Get)
 	walletGroup.GET("/transactions", walletHandler.Transactions)
+	walletTransferHandler := handler.NewWalletTransferHandler(service.NewWalletTransferService(db))
+	walletTransferLimiter := auth.NewRedisRateLimiter(redisClient, 10, time.Minute)
+	walletTransferRateLimit := auth.RedisRateLimitMiddleware(walletTransferLimiter, cfg.TrustRenderIngress, cfg.TrustVercelIngress)
+	walletGroup.POST("/transfers/prepare", walletTransferRateLimit, walletTransferHandler.Prepare)
+	walletGroup.POST("/transfers/:id/confirm", walletTransferRateLimit, walletTransferHandler.Confirm)
 
 	paymentProvider := service.NewMockPaymentProvider()
 	paymentSvc := service.NewPaymentService(db, paymentProvider, &cfg.Payment, walletSvc.(*service.WalletServiceImpl))
@@ -84,14 +91,15 @@ func New(db *postgres.Pool, cfg *config.Config) *gin.Engine {
 		devGroup.POST("/:id/complete", paymentHandler.CompleteMock)
 	}
 
-	// 5 requests per minute per client IP, shared by register and login.
-	authLimiter := auth.NewRateLimiter(5, time.Minute)
+	// Shared Redis rate limit for all credential/session endpoints.
+	authLimiter := auth.NewRedisRateLimiterWithScope(redisClient, "auth", 5, time.Minute)
+	authRateLimit := auth.RedisRateLimitMiddleware(authLimiter, cfg.TrustRenderIngress, cfg.TrustVercelIngress)
 
 	authGroup := r.Group("/api/v1/auth")
-	authGroup.POST("/register", auth.RateLimitMiddleware(authLimiter, cfg.TrustRenderIngress), authHandler.Register)
-	authGroup.POST("/login", auth.RateLimitMiddleware(authLimiter, cfg.TrustRenderIngress), authHandler.Login)
-	authGroup.POST("/refresh", authHandler.Refresh)
-	authGroup.POST("/logout", authHandler.Logout)
+	authGroup.POST("/register", authRateLimit, authHandler.Register)
+	authGroup.POST("/login", authRateLimit, authHandler.Login)
+	authGroup.POST("/refresh", middleware.RequireTrustedOrigin(cfg.AllowedOrigins), authRateLimit, authHandler.Refresh)
+	authGroup.POST("/logout", middleware.RequireTrustedOrigin(cfg.AllowedOrigins), authRateLimit, authHandler.Logout)
 	authGroup.GET("/me", middleware.AuthMiddleware(cfg.Auth), authHandler.Me)
 
 	return r

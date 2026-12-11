@@ -1,0 +1,6 @@
+282fc7148baba527c5b00090464db07aa2f0811a:backend/internal/auth/token_test.go:generic-api-key:13
+282fc7148baba527c5b00090464db07aa2f0811a:backend/internal/config/config_test.go:generic-api-key:9
+282fc7148baba527c5b00090464db07aa2f0811a:backend/internal/middleware/auth_test.go:generic-api-key:16
+0961e140907248f553d0857a36f78bf27857118e:backend/internal/config/config_test.go:generic-api-key:9
+0961e140907248f553d0857a36f78bf27857118e:backend/internal/auth/token_test.go:generic-api-key:13
+0961e140907248f553d0857a36f78bf27857118e:backend/internal/middleware/auth_test.go:generic-api-key:16

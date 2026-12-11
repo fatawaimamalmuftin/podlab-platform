@@ -70,6 +70,31 @@ export type WalletTransaction = {
   reserved_balance_after_minor: number
   reference_type?: string
   reference_id?: string
+  counterparty_name?: string
+  counterparty_email?: string
+  created_at: string
+}
+
+export type WalletTransferIntent = {
+  id: string
+  recipient_name: string
+  recipient_email: string
+  amount_minor: number
+  currency: string
+  note?: string
+  status: string
+  expires_at: string
+  created_at: string
+}
+
+export type WalletTransfer = {
+  id: string
+  recipient_name: string
+  recipient_email: string
+  amount_minor: number
+  currency: string
+  note?: string
+  status: string
   created_at: string
 }
 
@@ -232,6 +257,43 @@ export function listWalletTransactions(
     `/api/v1/wallet/transactions?${query.toString()}`,
     {
       headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  )
+}
+
+export function prepareWalletTransfer(
+  accessToken: string,
+  recipientEmail: string,
+  amountMinor: number,
+  note: string,
+  idempotencyKey: string,
+): Promise<{ intent: WalletTransferIntent }> {
+  return request<{ intent: WalletTransferIntent }>('/api/v1/wallet/transfers/prepare', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify({
+      recipient_email: recipientEmail,
+      amount_minor: amountMinor,
+      currency: 'IDR',
+      note,
+    }),
+  })
+}
+
+export function confirmWalletTransfer(
+  accessToken: string,
+  intentId: string,
+  secretValue: string,
+): Promise<{ transfer: WalletTransfer }> {
+  return request<{ transfer: WalletTransfer }>(
+    `/api/v1/wallet/transfers/${encodeURIComponent(intentId)}/confirm`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ confirm_password: secretValue }),
     },
   )
 }

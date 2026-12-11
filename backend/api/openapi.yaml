@@ -1,14 +1,18 @@
 openapi: 3.0.3
 info:
   title: PodLab API
-  version: 0.6.0
+  version: 0.10.0
   description: |
     PodLab local-only proof of concept API.
     Phase 1 provides health/readiness and PostgreSQL foundation.
     Phase 2 provides account registration, login, refresh-token rotation,
     logout, and authenticated profile retrieval.
-    Phase 3 provides read-only wallet balance and transaction-history endpoints.
-    Phase 4 provides local mock payment intent/status/completion. Phase 5 provides authenticated container templates and a PostgreSQL-backed job lifecycle processed only by FakeRuntime. Phase 6 provides a deterministic local AI mock catalog with wallet-reservation billing.
+    Phase 3 provides wallet balance and transaction-history endpoints.
+    Phase 4 provides local mock payment intent/status/completion. Phase 7 adds
+    idempotent internal transfers using a prepared preview and explicit password
+    confirmation. Phase 5 provides authenticated container templates and a
+    PostgreSQL-backed job lifecycle processed only by FakeRuntime. Phase 6
+    provides a deterministic local AI mock catalog with wallet-reservation billing.
 servers:
   - url: http://127.0.0.1:8080
     description: Local development server. Bound to loopback only.
@@ -18,7 +22,7 @@ tags:
   - name: authentication
     description: Account and session endpoints.
   - name: wallet
-    description: Read-only wallet balance and transaction history.
+    description: Authenticated wallet balance, transaction history, and internal transfers.
   - name: payments
     description: Payment intent creation and status. Mock provider only in this phase; no real money.
   - name: containers
@@ -335,6 +339,202 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: Wallet not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          description: Internal error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/wallet/transfers/prepare:
+    post:
+      summary: Prepare an internal wallet transfer for review
+      description: |
+        Creates or replays a five-minute transfer intent. No wallet balance is
+        changed and no ledger entry is written at this stage. The response shows
+        the resolved recipient display name and email, amount, note, and expiry.
+        The authenticated user is always the sender. A stable Idempotency-Key
+        replays the same intent; using the key with a different payload conflicts.
+        Each transfer is limited to Rp5,000,000; the daily outgoing cap of
+        Rp20,000,000 is enforced at confirmation using the Asia/Jakarta day.
+        Both routes share a Redis-backed fixed-window limit of 10 requests
+        per minute per client IP across API instances. If Redis is unavailable,
+        transfer requests fail closed with HTTP 503.
+      operationId: prepareWalletTransfer
+      tags: [wallet]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable key for retrying preparation without creating another intent.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient_email, amount_minor]
+              properties:
+                recipient_email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                amount_minor:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 5000000
+                  description: Positive IDR amount in rupiah.
+                currency:
+                  type: string
+                  enum: [IDR]
+                  default: IDR
+                note:
+                  type: string
+                  maxLength: 140
+      responses:
+        "201":
+          description: Transfer intent created or replayed; no funds have moved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [intent]
+                properties:
+                  intent:
+                    $ref: "#/components/schemas/WalletTransferIntent"
+        "400":
+          description: Invalid details, self-transfer, amount above Rp5,000,000, or invalid idempotency key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Recipient or sender wallet not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Idempotency key reused with a different payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "410":
+          description: The existing idempotent intent has expired; prepare again with a new key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Transfer request rate limit exceeded (10 per minute, shared through Redis)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Redis rate-limit service unavailable; request was rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          description: Internal error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/v1/wallet/transfers/{id}/confirm:
+    post:
+      summary: Confirm a prepared wallet transfer
+      description: |
+        Confirms an unexpired intent owned by the authenticated user. The caller
+        must confirm the current account password. The server locks both wallets
+        in stable order and locks the intent, then checks available funds, daily
+        transfer limit, and overflow. Both wallet projections, both ledger
+        entries, the completed transfer, and the intent state commit atomically.
+        Repeating a successful confirmation returns the same transfer without
+        moving funds again.
+      operationId: confirmWalletTransfer
+      tags: [wallet]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: UUID returned by the prepare endpoint.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_password]
+              properties:
+                confirm_password:
+                  type: string
+                  format: password
+                  minLength: 12
+                  description: Current account password; verified server-side and never stored.
+      responses:
+        "200":
+          description: Transfer completed, or original result returned for a repeated confirmation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [transfer]
+                properties:
+                  transfer:
+                    $ref: "#/components/schemas/WalletTransfer"
+        "401":
+          description: Missing, invalid, or expired access JWT, or incorrect password confirmation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Intent does not exist or does not belong to the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Insufficient balance, recipient balance overflow, daily limit reached, or inconsistent state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "410":
+          description: Transfer intent expired; prepare a new transfer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Transfer request rate limit exceeded (10 per minute, shared through Redis)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Redis rate-limit service unavailable; request was rejected
           content:
             application/json:
               schema:
@@ -1153,6 +1353,65 @@ components:
         role:
           type: string
           example: user
+    WalletTransferIntent:
+      type: object
+      required: [id, recipient_name, recipient_email, amount_minor, currency, status, expires_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipient_name:
+          type: string
+        recipient_email:
+          type: string
+          format: email
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          enum: [IDR]
+        note:
+          type: string
+          maxLength: 140
+        status:
+          type: string
+          enum: [pending, completed]
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    WalletTransfer:
+      type: object
+      required: [id, recipient_name, recipient_email, amount_minor, currency, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipient_name:
+          type: string
+        recipient_email:
+          type: string
+          format: email
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          enum: [IDR]
+        note:
+          type: string
+          maxLength: 140
+        status:
+          type: string
+          enum: [completed]
+        created_at:
+          type: string
+          format: date-time
     Wallet:
       type: object
       required: [id, user_id, currency, available_balance_minor, reserved_balance_minor]
@@ -1228,6 +1487,13 @@ components:
           type: string
         reference_id:
           type: string
+        counterparty_name:
+          type: string
+          description: Display name of the other account for an internal transfer.
+        counterparty_email:
+          type: string
+          format: email
+          description: Registered email of the other account for an internal transfer.
         created_at:
           type: string
           format: date-time

@@ -70,7 +70,7 @@ func TestRateLimitMiddlewareRejectsAfterLimit(t *testing.T) {
 	l := NewRateLimiter(1, time.Minute).withClock(fakeClock)
 
 	router := gin.New()
-	router.Use(RateLimitMiddleware(l, false))
+	router.Use(RateLimitMiddleware(l, false, false))
 	router.POST("/login", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 	now = time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -162,7 +162,7 @@ func TestRateLimitMiddlewareUsesRenderClientIPWhenEnabled(t *testing.T) {
 	limiter := NewRateLimiter(1, time.Minute)
 	router := gin.New()
 	router.SetTrustedProxies(nil)
-	router.Use(RateLimitMiddleware(limiter, true))
+	router.Use(RateLimitMiddleware(limiter, true, false))
 	router.GET("/login", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	request := func(clientIP string) *httptest.ResponseRecorder {
@@ -190,7 +190,7 @@ func TestRateLimitMiddlewareIgnoresForwardedHeaderWhenDisabled(t *testing.T) {
 	limiter := NewRateLimiter(1, time.Minute)
 	router := gin.New()
 	router.SetTrustedProxies(nil)
-	router.Use(RateLimitMiddleware(limiter, false))
+	router.Use(RateLimitMiddleware(limiter, false, false))
 	router.GET("/login", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	request := func(headerIP string) *httptest.ResponseRecorder {
@@ -214,7 +214,7 @@ func TestRateLimitMiddlewareFallsBackWhenRenderIPHeaderIsInvalid(t *testing.T) {
 	limiter := NewRateLimiter(1, time.Minute)
 	router := gin.New()
 	router.SetTrustedProxies(nil)
-	router.Use(RateLimitMiddleware(limiter, true))
+	router.Use(RateLimitMiddleware(limiter, true, false))
 	router.GET("/login", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	request := func(headerIP string) *httptest.ResponseRecorder {

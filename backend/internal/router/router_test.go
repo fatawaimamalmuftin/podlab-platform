@@ -20,7 +20,7 @@ func newTestRouter() http.Handler {
 		},
 		AllowedOrigins: []string{localFrontendOrigin, "https://podlab.example.com"},
 	}
-	return New(nil, cfg)
+	return New(nil, cfg, nil)
 }
 
 func TestAuthPreflightAllowsLocalFrontend(t *testing.T) {
@@ -91,15 +91,20 @@ func TestAuthPreflightRejectsOriginSuffixSpoof(t *testing.T) {
 func TestWalletRoutesRequireAccessToken(t *testing.T) {
 	r := newTestRouter()
 
-	for _, path := range []string{
-		"/api/v1/wallet",
-		"/api/v1/wallet/transactions",
+	for _, route := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/wallet"},
+		{http.MethodGet, "/api/v1/wallet/transactions"},
+		{http.MethodPost, "/api/v1/wallet/transfers/prepare"},
+		{http.MethodPost, "/api/v1/wallet/transfers/123e4567-e89b-12d3-a456-426614174000/confirm"},
 	} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req := httptest.NewRequest(route.method, route.path, nil)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusUnauthorized {
-			t.Errorf("%s status=%d, want %d", path, w.Code, http.StatusUnauthorized)
+			t.Errorf("%s %s status=%d, want %d", route.method, route.path, w.Code, http.StatusUnauthorized)
 		}
 	}
 }
@@ -127,7 +132,7 @@ func TestMockCompletionRouteRequiresAuthenticationWhenEnabled(t *testing.T) {
 			EnableMockPaymentCompletion: true,
 		},
 	}
-	r := New(nil, cfg)
+	r := New(nil, cfg, nil)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/dev/mock-payments/payment-1/complete", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -178,6 +183,55 @@ func TestAIRoutesRequireAccessToken(t *testing.T) {
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s status=%d, want %d", item.method, item.path, w.Code, http.StatusUnauthorized)
+		}
+	}
+}
+
+func TestCookieSessionRoutesRequireTrustedOrigin(t *testing.T) {
+	r := newTestRouter()
+	paths := []string{
+		"/api/v1/auth/refresh",
+		"/api/v1/auth/logout",
+	}
+
+	for _, path := range paths {
+		for _, origin := range []string{"", "https://attacker.example"} {
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			if origin != "" {
+				req.Header.Set("Origin", origin)
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Errorf("POST %s Origin=%q status=%d, want 403", path, origin, w.Code)
+			}
+		}
+
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.Header.Set("Origin", "http://127.0.0.1:5173")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusServiceUnavailable {
+			t.Errorf("POST %s with trusted Origin status=%d, want 503 from unavailable test Redis", path, w.Code)
+		}
+	}
+}
+
+func TestAPIRoutesIncludeSecurityHeaders(t *testing.T) {
+	r := newTestRouter()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/wallet", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	for key, value := range map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+		"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+		"Cache-Control":          "no-store",
+	} {
+		if got := w.Header().Get(key); got != value {
+			t.Errorf("%s=%q, want %q", key, got, value)
 		}
 	}
 }

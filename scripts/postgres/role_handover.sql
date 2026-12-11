@@ -1,4 +1,4 @@
--- ONE-TIME ROLE HANDOVER for the existing local PodLab database.
+-- ONE-TIME ROLE HANDOVER for a PodLab database with migrations 0001-0009 applied.
 -- Review docs/POSTGRES_ROLE_DESIGN.md and take a verified backup first.
 -- Run interactively as the current PostgreSQL superuser while connected to
 -- database podlab. Do not run this file twice.
@@ -53,16 +53,16 @@ BEGIN
       AND c.relkind IN ('r', 'p')
       AND c.relowner = current_role_oid;
 
-    IF table_count <> 11 THEN
-        RAISE EXCEPTION 'Expected 11 application tables owned by current superuser; found %', table_count;
+    IF table_count <> 13 THEN
+        RAISE EXCEPTION 'Expected 13 application tables owned by current superuser; found %', table_count;
     END IF;
 
     SELECT COUNT(*), MIN(version), MAX(version)
     INTO migration_count, min_version, max_version
     FROM public.schema_migrations;
 
-    IF migration_count <> 6 OR min_version <> 1 OR max_version <> 6 THEN
-        RAISE EXCEPTION 'Expected schema migrations 1 through 6; found count %, min %, max %',
+    IF migration_count <> 9 OR min_version <> 1 OR max_version <> 9 THEN
+        RAISE EXCEPTION 'Expected schema migrations 1 through 9; found count %, min %, max %',
             migration_count, min_version, max_version;
     END IF;
 
@@ -81,7 +81,8 @@ CREATE ROLE podlab_migrator
     LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
 CREATE ROLE podlab_runtime
-    LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+    CONNECTION LIMIT 10;
 
 GRANT podlab_owner TO podlab_migrator
     WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
@@ -101,6 +102,9 @@ ALTER TABLE public.payment_events OWNER TO podlab_owner;
 ALTER TABLE public.containers OWNER TO podlab_owner;
 ALTER TABLE public.container_jobs OWNER TO podlab_owner;
 ALTER TABLE public.ai_usage_records OWNER TO podlab_owner;
+ALTER TABLE public.wallet_transfers OWNER TO podlab_owner;
+ALTER TABLE public.wallet_transfer_intents OWNER TO podlab_owner;
+ALTER FUNCTION public.cleanup_expired_wallet_transfer_intents(INTEGER) OWNER TO podlab_owner;
 
 -- Remove broad schema/table/sequence access. The runtime role receives only
 -- the explicit table grants below. No app-owned sequence exists in migrations.
@@ -121,6 +125,10 @@ GRANT SELECT, INSERT ON TABLE public.payment_events TO podlab_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.containers TO podlab_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.container_jobs TO podlab_runtime;
 GRANT SELECT, INSERT ON TABLE public.ai_usage_records TO podlab_runtime;
+GRANT SELECT, INSERT ON TABLE public.wallet_transfers TO podlab_runtime;
+GRANT SELECT, INSERT ON TABLE public.wallet_transfer_intents TO podlab_runtime;
+GRANT UPDATE (status, transfer_id, confirmed_at) ON TABLE public.wallet_transfer_intents TO podlab_runtime;
+GRANT EXECUTE ON FUNCTION public.cleanup_expired_wallet_transfer_intents(INTEGER) TO podlab_runtime;
 
 -- Do not grant anything on schema_migrations to the runtime role.
 -- Do not add blanket default table grants: every future migration must add

@@ -4,6 +4,8 @@ import {
   createContainer,
   completeAIRequest,
   createPayment,
+  confirmWalletTransfer,
+  prepareWalletTransfer,
   getPayment,
   getCurrentUser,
   getWallet,
@@ -145,6 +147,41 @@ describe('authentication API client', () => {
     expect(result).toEqual({ transactions: [], limit: 10, offset: 20 })
     expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8080/api/v1/wallet/transactions?limit=10&offset=20')
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer access-token')
+  })
+
+  it('prepares a wallet transfer preview and confirms it with the password', async () => {
+    const intent = {
+      id: 'intent-1', recipient_name: 'Recipient', recipient_email: 'to@example.com',
+      amount_minor: 50000, currency: 'IDR', note: 'test', status: 'pending',
+      expires_at: '2026-12-11T10:05:00Z', created_at: '2026-12-11T10:00:00Z',
+    }
+    const transfer = {
+      id: 'transfer-1', recipient_name: 'Recipient', recipient_email: 'to@example.com',
+      amount_minor: 50000, currency: 'IDR', note: 'test', status: 'completed',
+      created_at: '2026-12-11T10:01:00Z',
+    }
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ intent }, 201))
+      .mockResolvedValueOnce(jsonResponse({ transfer }))
+
+    const prepared = await prepareWalletTransfer('access-token', 'to@example.com', 50000, 'test', 'transfer-key-1')
+
+    expect(prepared.intent).toEqual(intent)
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8080/api/v1/wallet/transfers/prepare')
+    const prepareHeaders = new Headers(fetchMock.mock.calls[0][1]?.headers)
+    expect(prepareHeaders.get('Authorization')).toBe('Bearer access-token')
+    expect(prepareHeaders.get('Idempotency-Key')).toBe('transfer-key-1')
+    expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify({
+      recipient_email: 'to@example.com', amount_minor: 50000, currency: 'IDR', note: 'test',
+    }))
+
+    const result = await confirmWalletTransfer('access-token', 'intent-1', 'sample-test-pass-12345')
+    expect(result.transfer).toEqual(transfer)
+    expect(fetchMock.mock.calls[1][0]).toBe('http://127.0.0.1:8080/api/v1/wallet/transfers/intent-1/confirm')
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      confirm_password: 'sample-test-pass-12345',
+    })
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe('Bearer access-token')
   })
 
   it('loads the fixed container template catalog', async () => {

@@ -45,6 +45,8 @@ func main() {
 
 	// This phase uses a stateless FakeRuntime adapter; durable lifecycle state lives in PostgreSQL. It never connects to Docker.
 	worker := service.NewContainerService(db, containerruntime.NewStatelessFakeRuntime())
+	transferMaintenance := service.NewWalletTransferMaintenanceService(db)
+	nextIntentCleanup := time.Now()
 	log.Print("PodLab FakeRuntime worker started")
 	processedJobs := 0
 
@@ -54,6 +56,18 @@ func main() {
 			log.Print("PodLab FakeRuntime worker stopped")
 			return
 		default:
+		}
+
+		if !time.Now().Before(nextIntentCleanup) {
+			cleanupCtx, cleanupCancel := context.WithTimeout(ctx, 10*time.Second)
+			deleted, cleanupErr := transferMaintenance.CleanupExpiredIntents(cleanupCtx, service.TransferIntentCleanupBatchSize)
+			cleanupCancel()
+			if cleanupErr != nil {
+				log.Print("expired transfer intent cleanup failed; retrying later")
+			} else if deleted > 0 {
+				log.Printf("expired transfer intent cleanup removed %d old drafts", deleted)
+			}
+			nextIntentCleanup = time.Now().Add(nextIntentCleanupDelay(deleted, cleanupErr))
 		}
 
 		processed, err := worker.ProcessNextJob(ctx, workerID)
@@ -97,6 +111,16 @@ func workerMaxJobs(value string) (int, error) {
 		return 0, fmt.Errorf("PODLAB_WORKER_MAX_JOBS must be between 1 and 100")
 	}
 	return maxJobs, nil
+}
+
+func nextIntentCleanupDelay(deleted int64, cleanupErr error) time.Duration {
+	if cleanupErr != nil {
+		return 5 * time.Minute
+	}
+	if deleted >= int64(service.TransferIntentCleanupBatchSize) {
+		return 0
+	}
+	return time.Hour
 }
 
 func sleep(ctx context.Context, duration time.Duration) bool {
