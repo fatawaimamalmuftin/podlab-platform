@@ -66,7 +66,7 @@ Important configuration details:
 - Keep `PODLAB_TRUST_RENDER_INGRESS` unset or false. It is only for the previous Render-specific ingress behavior.
 - Set `PODLAB_TRUST_VERCEL_INGRESS=true` only when the API is reached through Vercel ingress. Vercel documents in its [request-header reference](https://vercel.com/docs/headers/request-headers#x-forwarded-for) that it overwrites `X-Forwarded-For` with the public client IP to prevent IP spoofing; the application accepts only a single valid IP, not a comma-separated proxy chain. Disable this option when the API is exposed through another proxy or directly.
 - Never use the Neon project-owner password in Vercel or GitHub Actions. The app and worker must use the restricted `podlab_runtime` role only.
-- Apply migration `0010_postgres_rate_limits.sql` before deploying the updated API. It creates the shared PostgreSQL counters and restricted cleanup function. The API refuses to start if this migration is missing.
+- Migrations `0007`–`0010` are applied on the current Neon Production `main` branch. Migration `0010` creates the shared PostgreSQL counters and restricted cleanup function. The API refuses to start if this migration is missing.
 - The API fails closed when PostgreSQL rate-limit storage is unavailable. Authentication and wallet-transfer requests return HTTP 503 instead of bypassing their shared limits.
 
 If the final `.vercel.app` domain is not available before the first deployment, add the exact origin as soon as Vercel assigns it, then redeploy Production.
@@ -77,7 +77,7 @@ In Vercel project settings, open the Functions/Compute region setting and select
 
 ## 4. Deploy and verify
 
-Before deploying the updated API, apply all pending migrations to the intended Neon branch using the migration owner. The 2026-12-11 audit found Neon main at migrations 0001–0006, so migrations 0007–0010 are still required there. For an existing database with `podlab_owner` and `podlab_migrator` already configured, connect as `podlab_migrator` and run `scripts/postgres/migrate_all_as_owner.psql`, which reapplies the idempotent migration set and checks the database/role before running. Then verify `podlab_runtime` privileges with `scripts/postgres/verify_neon_runtime_role.psql`. Do not apply migrations to Production without explicit approval. Vercel should build the frontend service from `frontend/` and the Go service from `backend/`.
+The 2026-12-11 Production maintenance applied migrations `0007`–`0010` to Neon `main` as `podlab_owner` in one transaction. The migration ledger now records versions 1–10; all 14 public tables are owned by `podlab_owner`, and the restricted `podlab_runtime` grants were verified. No wallet transfer, transfer-intent, or rate-limit rows existed at migration time. For future schema changes, inspect the target branch and migration ledger first, then run the checked-in migration files as the database owner in a transaction; do not assume the local `podlab_migrator` role exists on Neon. Re-run `scripts/postgres/verify_neon_runtime_role.psql` after permission changes. Vercel should build the frontend service from `frontend/` and the Go service from `backend/`.
 
 Check these endpoints on the assigned project domain:
 
