@@ -8,7 +8,7 @@ ENV VITE_API_BASE_URL=same-origin
 RUN npm run build
 
 # Build both Go processes once; the final stage serves the api target by default; the worker target is built separately.
-FROM golang:1.27.5-alpine3.25@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS backend-build
+FROM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS backend-build
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
